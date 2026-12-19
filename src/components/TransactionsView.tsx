@@ -3,8 +3,10 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FileUp,
   Plus,
   Search,
+  Split,
   Trash2,
   Upload,
   X,
@@ -15,7 +17,13 @@ import {
   Department,
   MERCHANT_CATEGORIES,
 } from '../types';
-import { downloadCsv, formatCurrency, formatMonthLabel } from '../lib/complianceEngine';
+import {
+  computeCashReconciliation,
+  downloadCsv,
+  formatCurrency,
+  formatMonthLabel,
+  isCashWithdrawalTx,
+} from '../lib/complianceEngine';
 
 interface Props {
   month: string;
@@ -31,6 +39,7 @@ interface Props {
       date: string;
       hasReceipt: boolean;
       notes: string;
+      isCashWithdrawal?: boolean;
     }
   ) => Promise<void>;
   onBulkImport: (
@@ -46,6 +55,8 @@ interface Props {
   ) => Promise<void>;
   onToggleReceipt: (tx: CardTransaction) => Promise<void>;
   onDeleteTx: (tx: CardTransaction) => Promise<void>;
+  onUploadInvoice?: (tx: CardTransaction) => void;
+  onReconcileCash?: (tx: CardTransaction) => void;
   preselectedImportCardId?: string | null;
   onClearPreselectedImportCard?: () => void;
   busy: boolean;
@@ -60,6 +71,8 @@ export const TransactionsView: React.FC<Props> = ({
   onBulkImport,
   onToggleReceipt,
   onDeleteTx,
+  onUploadInvoice,
+  onReconcileCash,
   preselectedImportCardId,
   onClearPreselectedImportCard,
   busy,
@@ -76,6 +89,7 @@ export const TransactionsView: React.FC<Props> = ({
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(`${month}-15`);
   const [hasReceipt, setHasReceipt] = useState(true);
+  const [isCashWithdrawal, setIsCashWithdrawal] = useState(false);
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState('');
 
@@ -138,6 +152,7 @@ export const TransactionsView: React.FC<Props> = ({
     setAmount('');
     setDate(`${month}-15`);
     setHasReceipt(true);
+    setIsCashWithdrawal(false);
     setNotes('');
     setFormError('');
     setLogOpen(true);
@@ -170,6 +185,7 @@ export const TransactionsView: React.FC<Props> = ({
       date,
       hasReceipt,
       notes: notes.trim(),
+      isCashWithdrawal: isCashWithdrawal || category === 'Cash Advance',
     });
     setLogOpen(false);
   };
@@ -586,6 +602,9 @@ export const TransactionsView: React.FC<Props> = ({
               ) : (
                 filtered.map((tx) => {
                   const card = cardById.get(tx.cardId);
+                  const isWithdrawal = isCashWithdrawalTx(tx);
+                  const isChildSplit = Boolean(tx.parentTransactionId);
+                  const recon = isWithdrawal ? computeCashReconciliation(tx, transactions) : null;
                   return (
                     <tr key={tx.id} className="hover:bg-white/[0.03] transition-colors">
                       <td className="py-3 px-5 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
@@ -599,7 +618,27 @@ export const TransactionsView: React.FC<Props> = ({
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="text-slate-100">{tx.merchant}</div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-slate-100">
+                          <span>{tx.merchant}</span>
+                          {isWithdrawal && recon && (
+                            <span
+                              className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${
+                                recon.status === 'reconciled'
+                                  ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                                  : 'text-amber-300 bg-amber-500/10 border-amber-500/20'
+                              }`}
+                            >
+                              {recon.status === 'reconciled'
+                                ? 'Cash reconciled'
+                                : `Cash · ${formatCurrency(recon.unaccountedBalance)} open`}
+                            </span>
+                          )}
+                          {isChildSplit && (
+                            <span className="text-[10px] font-medium text-sky-300 bg-sky-400/10 border border-sky-400/20 px-1.5 py-0.5 rounded">
+                              Cash split
+                            </span>
+                          )}
+                        </div>
                         {tx.notes && <div className="text-xs text-slate-500 truncate max-w-[200px]">{tx.notes}</div>}
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-400">{tx.category}</td>
@@ -615,7 +654,11 @@ export const TransactionsView: React.FC<Props> = ({
                           }`}
                           title="Click to toggle receipt status and re-evaluate"
                         >
-                          {tx.hasReceipt ? 'On file' : 'Missing'}
+                          {tx.hasReceipt
+                            ? (tx.invoiceCount ?? 0) > 0
+                              ? `On file (${tx.invoiceCount})`
+                              : 'On file'
+                            : 'Missing'}
                         </button>
                       </td>
                       <td className="py-3 px-4">
@@ -634,15 +677,37 @@ export const TransactionsView: React.FC<Props> = ({
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-5 text-right">
-                        <button
-                          onClick={() => onDeleteTx(tx)}
-                          disabled={busy}
-                          title="Delete transaction"
-                          className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-md cursor-pointer transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="py-3 px-5">
+                        <div className="flex items-center justify-end gap-1">
+                          {isWithdrawal && onReconcileCash && (
+                            <button
+                              onClick={() => onReconcileCash(tx)}
+                              disabled={busy}
+                              title="Reconcile cash withdrawal splits"
+                              className="p-1.5 text-slate-400 hover:text-amber-300 hover:bg-amber-500/10 rounded-md cursor-pointer transition-colors"
+                            >
+                              <Split className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {onUploadInvoice && (
+                            <button
+                              onClick={() => onUploadInvoice(tx)}
+                              disabled={busy}
+                              title="Upload invoice / receipt"
+                              className="p-1.5 text-slate-400 hover:text-sky-300 hover:bg-sky-400/10 rounded-md cursor-pointer transition-colors"
+                            >
+                              <FileUp className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => onDeleteTx(tx)}
+                            disabled={busy}
+                            title="Delete transaction"
+                            className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-md cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -720,7 +785,11 @@ export const TransactionsView: React.FC<Props> = ({
                 <label className="block text-xs font-medium text-slate-300 mb-1">Merchant Category</label>
                 <select
                   value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setCategory(next);
+                    if (next === 'Cash Advance') setIsCashWithdrawal(true);
+                  }}
                   className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                 >
                   {MERCHANT_CATEGORIES.map((cat) => (
@@ -728,15 +797,26 @@ export const TransactionsView: React.FC<Props> = ({
                   ))}
                 </select>
               </div>
-              <label className="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={hasReceipt}
-                  onChange={(e) => setHasReceipt(e.target.checked)}
-                  className="rounded border-white/20 accent-sky-400"
-                />
-                Itemized receipt attached
-              </label>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hasReceipt}
+                    onChange={(e) => setHasReceipt(e.target.checked)}
+                    className="rounded border-white/20 accent-sky-400"
+                  />
+                  Itemized receipt attached
+                </label>
+                <label className="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isCashWithdrawal || category === 'Cash Advance'}
+                    onChange={(e) => setIsCashWithdrawal(e.target.checked)}
+                    className="rounded border-white/20 accent-amber-400"
+                  />
+                  Cash withdrawal (split across multiple invoices later)
+                </label>
+              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">Notes (optional)</label>
                 <input

@@ -48,6 +48,14 @@ service cloud.firestore {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    function isCardholderEmail(data) {
+      return isVerified()
+        && ('cardholderEmail' in data)
+        && data.cardholderEmail is string
+        && data.cardholderEmail.size() >= 3
+        && data.cardholderEmail == request.auth.token.email;
+    }
+
     function isMonth(val) {
       return val is string
         && val.size() == 7
@@ -117,12 +125,13 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'cardholderName', 'employeeId', 'department', 'last4',
+          'ownerId', 'cardholderName', 'cardholderEmail', 'employeeId', 'department', 'last4',
           'network', 'monthlyLimit', 'monthlySalary', 'status', 'active',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && isStr(data.cardholderName, 1, 100)
+        && isOptStr(data, 'cardholderEmail', 254)
         && isStr(data.employeeId, 1, 40)
         && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
         && isDept(data.department)
@@ -177,15 +186,18 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerId', 'month', 'cardId', 'cardholderName', 'department',
+          'ownerId', 'month', 'cardId', 'cardholderName', 'cardholderEmail', 'department',
           'merchant', 'category', 'amount', 'date', 'dayOfWeek', 'hasReceipt',
           'receiptDueDate', 'notes', 'complianceStatus', 'violationCount',
+          'isCashWithdrawal', 'parentTransactionId', 'cashReturnedAmount',
+          'reconciledAmount', 'reconciliationStatus', 'invoiceCount',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && isMonth(data.month)
         && isValidId(data.cardId)
         && isStr(data.cardholderName, 1, 100)
+        && isOptStr(data, 'cardholderEmail', 254)
         && isDept(data.department)
         && isStr(data.merchant, 1, 140)
         && isStr(data.category, 1, 60)
@@ -197,8 +209,61 @@ service cloud.firestore {
         && isStr(data.notes, 0, 300)
         && data.complianceStatus in ['compliant', 'violation', 'warning', 'pending']
         && data.violationCount is number && data.violationCount >= 0 && data.violationCount <= 100
+        && (!('isCashWithdrawal' in data) || data.isCashWithdrawal is bool)
+        && (!('parentTransactionId' in data) || (data.parentTransactionId is string && data.parentTransactionId.size() <= 128 && data.parentTransactionId.matches('^[a-zA-Z0-9_\\-]*$')))
+        && (!('cashReturnedAmount' in data) || (data.cashReturnedAmount is number && data.cashReturnedAmount >= 0 && data.cashReturnedAmount <= 10000000))
+        && (!('reconciledAmount' in data) || (data.reconciledAmount is number && data.reconciledAmount >= 0 && data.reconciledAmount <= 10000000))
+        && (!('reconciliationStatus' in data) || data.reconciliationStatus in ['unreconciled', 'partial', 'reconciled'])
+        && (!('invoiceCount' in data) || (data.invoiceCount is number && data.invoiceCount >= 0 && data.invoiceCount <= 500))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll([
+          'ownerId', 'transactionId', 'cardId', 'cardholderName', 'department',
+          'month', 'vendor', 'invoiceNumber', 'invoiceDate', 'amount',
+          'fileName', 'mimeType', 'fileSize', 'hasFile', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'transactionId', 'matchStatus', 'cardId', 'cardholderName', 'cardholderEmail', 'department',
+          'month', 'vendor', 'invoiceNumber', 'invoiceDate', 'amount',
+          'fileName', 'mimeType', 'fileSize', 'hasFile', 'notes', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && (data.transactionId is string && data.transactionId.size() <= 128 && data.transactionId.matches('^[a-zA-Z0-9_\\-]*$'))
+        && (!('matchStatus' in data) || data.matchStatus in ['unmatched', 'matched'])
+        && isValidId(data.cardId)
+        && isStr(data.cardholderName, 1, 100)
+        && isOptStr(data, 'cardholderEmail', 254)
+        && isDept(data.department)
+        && isMonth(data.month)
+        && isStr(data.vendor, 1, 140)
+        && isStr(data.invoiceNumber, 0, 80)
+        && isDateStr(data.invoiceDate)
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000
+        && isStr(data.fileName, 1, 180)
+        && isStr(data.mimeType, 1, 80)
+        && data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 5000000
+        && data.hasFile is bool
+        && isStr(data.notes, 0, 300)
+        && data.status in ['pending', 'verified', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoiceFile(data) {
+      return data.keys().hasAll(['ownerId', 'invoiceId', 'fileName', 'mimeType', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'cardholderEmail', 'invoiceId', 'fileName', 'mimeType', 'dataUrl', 'createdAt'])
+        && isValidId(data.ownerId)
+        && isOptStr(data, 'cardholderEmail', 254)
+        && isValidId(data.invoiceId)
+        && isStr(data.fileName, 1, 180)
+        && isStr(data.mimeType, 1, 80)
+        && data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 450000
+        && data.createdAt is timestamp;
     }
 
     function isValidAlert(data) {
@@ -210,7 +275,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'month', 'transactionId', 'cardId', 'cardholderName',
-          'employeeId', 'department', 'ruleId', 'ruleName', 'severity',
+          'cardholderEmail', 'employeeId', 'department', 'ruleId', 'ruleName', 'severity',
           'merchant', 'txAmount', 'txDate', 'reason', 'deductionAmount',
           'status', 'resolutionNote', 'createdAt', 'updatedAt'
         ])
@@ -219,6 +284,7 @@ service cloud.firestore {
         && isValidId(data.transactionId)
         && isValidId(data.cardId)
         && isStr(data.cardholderName, 1, 100)
+        && isOptStr(data, 'cardholderEmail', 254)
         && isStr(data.employeeId, 1, 40)
         && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
         && isDept(data.department)
@@ -343,8 +409,8 @@ service cloud.firestore {
     // Corporate Credit Cards
     // ---------------------------------------------------------
     match /cards/{cardId} {
-      allow get: if isSignedIn() && isValidId(cardId) && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(cardId) && (existing().ownerId == request.auth.uid || isAdmin() || isCardholderEmail(existing()));
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin() || isCardholderEmail(resource.data));
 
       allow create: if isVerified()
         && isValidId(cardId)
@@ -365,7 +431,7 @@ service cloud.firestore {
             && incoming().updatedAt == request.time
             && (
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'cardholderName', 'employeeId', 'department', 'last4',
+                'cardholderName', 'cardholderEmail', 'employeeId', 'department', 'last4',
                 'network', 'monthlyLimit', 'monthlySalary', 'status', 'active', 'updatedAt'
               ])
             )
@@ -414,17 +480,28 @@ service cloud.firestore {
     // Card Transactions
     // ---------------------------------------------------------
     match /transactions/{txId} {
-      allow get: if isSignedIn() && isValidId(txId) && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(txId) && (existing().ownerId == request.auth.uid || isAdmin() || isCardholderEmail(existing()));
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin() || isCardholderEmail(resource.data));
 
       allow create: if isVerified()
         && isValidId(txId)
         && isValidTransaction(incoming())
-        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/cards/$(incoming().cardId))
-        && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.ownerId == request.auth.uid;
+        && (
+          (
+            incoming().ownerId == request.auth.uid
+            && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.ownerId == request.auth.uid
+          )
+          || (
+            isCardholderEmail(incoming())
+            && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.ownerId == incoming().ownerId
+            && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.cardholderEmail == request.auth.token.email
+            && incoming().complianceStatus == 'pending'
+            && incoming().violationCount == 0
+          )
+        );
 
       allow update: if isVerified()
         && isValidId(txId)
@@ -438,25 +515,55 @@ service cloud.firestore {
             && incoming().createdAt == existing().createdAt
             && incoming().updatedAt == request.time
             && (
-              incoming().diff(existing()).affectedKeys().hasOnly(['complianceStatus', 'violationCount', 'hasReceipt', 'notes', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'complianceStatus', 'violationCount', 'hasReceipt', 'notes',
+                'isCashWithdrawal', 'cashReturnedAmount', 'reconciledAmount',
+                'reconciliationStatus', 'invoiceCount', 'cardholderEmail', 'updatedAt'
+              ])
               || incoming().diff(existing()).affectedKeys().hasOnly([
-                'month', 'cardholderName', 'department', 'merchant', 'category',
+                'month', 'cardholderName', 'cardholderEmail', 'department', 'merchant', 'category',
                 'amount', 'date', 'dayOfWeek', 'hasReceipt', 'receiptDueDate',
-                'notes', 'complianceStatus', 'violationCount', 'updatedAt'
+                'notes', 'complianceStatus', 'violationCount', 'isCashWithdrawal',
+                'parentTransactionId', 'cashReturnedAmount', 'reconciledAmount',
+                'reconciliationStatus', 'invoiceCount', 'updatedAt'
               ])
             )
           )
+          || (
+            isCardholderEmail(existing())
+            && incoming().ownerId == existing().ownerId
+            && incoming().cardId == existing().cardId
+            && incoming().cardholderEmail == existing().cardholderEmail
+            && incoming().amount == existing().amount
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hasReceipt', 'invoiceCount', 'notes', 'cashReturnedAmount',
+              'reconciledAmount', 'reconciliationStatus', 'updatedAt'
+            ])
+          )
         );
 
-      allow delete: if isVerified() && isValidId(txId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isVerified()
+        && isValidId(txId)
+        && (
+          existing().ownerId == request.auth.uid
+          || isAdmin()
+          || (
+            isCardholderEmail(existing())
+            && ('parentTransactionId' in existing())
+            && existing().parentTransactionId is string
+            && existing().parentTransactionId.size() > 0
+          )
+        );
     }
 
     // ---------------------------------------------------------
     // Automated Compliance Alerts & Salary Deductions
     // ---------------------------------------------------------
     match /alerts/{alertId} {
-      allow get: if isSignedIn() && isValidId(alertId) && (existing().ownerId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(alertId) && (existing().ownerId == request.auth.uid || isAdmin() || isCardholderEmail(existing()));
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin() || isCardholderEmail(resource.data));
 
       allow create: if isVerified()
         && isValidId(alertId)
@@ -485,6 +592,8 @@ service cloud.firestore {
             && (
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'updatedAt'])
               || incoming().diff(existing()).affectedKeys().hasOnly(['deductionAmount', 'status', 'resolutionNote', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['deductionAmount', 'reason', 'status', 'resolutionNote', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['cardholderEmail', 'updatedAt'])
             )
           )
         );
@@ -528,6 +637,124 @@ service cloud.firestore {
         );
 
       allow delete: if isVerified() && isValidId(reportId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // Uploaded Invoices Metadata & On-Demand Files
+    // ---------------------------------------------------------
+    match /invoices/{invoiceId} {
+      allow get: if isSignedIn() && isValidId(invoiceId) && (existing().ownerId == request.auth.uid || isAdmin() || isCardholderEmail(existing()));
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin() || isCardholderEmail(resource.data));
+
+      allow create: if isVerified()
+        && isValidId(invoiceId)
+        && isValidInvoice(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().transactionId.size() > 0
+            && exists(/databases/$(database)/documents/transactions/$(incoming().transactionId))
+            && (
+              (
+                incoming().ownerId == request.auth.uid
+                && get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.ownerId == request.auth.uid
+              )
+              || (
+                isCardholderEmail(incoming())
+                && get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.ownerId == incoming().ownerId
+                && get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.cardholderEmail == request.auth.token.email
+                && incoming().status == 'pending'
+              )
+            )
+          )
+          || (
+            incoming().transactionId == ''
+            && incoming().matchStatus == 'unmatched'
+            && exists(/databases/$(database)/documents/cards/$(incoming().cardId))
+            && (
+              (
+                incoming().ownerId == request.auth.uid
+                && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.ownerId == request.auth.uid
+              )
+              || (
+                isCardholderEmail(incoming())
+                && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.ownerId == incoming().ownerId
+                && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.cardholderEmail == request.auth.token.email
+                && incoming().status == 'pending'
+              )
+            )
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(invoiceId)
+        && isValidInvoice(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && incoming().cardId == existing().cardId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              incoming().transactionId == existing().transactionId
+              || (
+                existing().transactionId == ''
+                && incoming().transactionId.size() > 0
+                && exists(/databases/$(database)/documents/transactions/$(incoming().transactionId))
+                && get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.ownerId == existing().ownerId
+                && get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.cardId == existing().cardId
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'vendor', 'invoiceNumber', 'invoiceDate', 'amount', 'notes', 'status',
+              'cardholderEmail', 'transactionId', 'matchStatus', 'month', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(invoiceId)
+        && (
+          existing().ownerId == request.auth.uid
+          || isAdmin()
+          || (isCardholderEmail(existing()) && existing().status == 'pending')
+        );
+    }
+
+    match /invoiceFiles/{invoiceId} {
+      allow get: if isSignedIn() && isValidId(invoiceId) && (existing().ownerId == request.auth.uid || isAdmin() || isCardholderEmail(existing()));
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(invoiceId)
+        && isValidInvoiceFile(incoming())
+        && incoming().invoiceId == invoiceId
+        && incoming().createdAt == request.time
+        && (
+          incoming().ownerId == request.auth.uid
+          || (
+            isCardholderEmail(incoming())
+            && getAfter(/databases/$(database)/documents/invoices/$(invoiceId)).data.ownerId == incoming().ownerId
+            && getAfter(/databases/$(database)/documents/invoices/$(invoiceId)).data.cardholderEmail == request.auth.token.email
+            && getAfter(/databases/$(database)/documents/invoices/$(invoiceId)).data.status == 'pending'
+          )
+        );
+
+      allow update: if false;
+      allow delete: if isVerified()
+        && isValidId(invoiceId)
+        && (
+          existing().ownerId == request.auth.uid
+          || isAdmin()
+          || (
+            isCardholderEmail(existing())
+            && exists(/databases/$(database)/documents/invoices/$(invoiceId))
+            && get(/databases/$(database)/documents/invoices/$(invoiceId)).data.status == 'pending'
+          )
+        );
     }
   }
 }

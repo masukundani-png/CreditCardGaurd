@@ -107,6 +107,7 @@ export const IndividualSpendView: React.FC<Props> = ({
       map.set(c.id, { spend: 0, txCount: 0, deductions: 0 });
     }
     for (const tx of transactions) {
+      if (tx.parentTransactionId) continue;
       const inPeriod = timeframe === 'month' ? tx.month === month : fiscalMonthSet.has(tx.month);
       if (!inPeriod) continue;
       const entry = map.get(tx.cardId);
@@ -156,6 +157,12 @@ export const IndividualSpendView: React.FC<Props> = ({
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [activeCard, transactions, timeframe, month, fiscalMonthSet]);
 
+  // Exclude child cash-split expenses from spend KPIs/charts to avoid double-counting
+  const individualSpendTx = useMemo(
+    () => individualTx.filter((t) => !t.parentTransactionId),
+    [individualTx]
+  );
+
   const individualAlerts = useMemo(() => {
     if (!activeCard) return [];
     return alerts.filter((a) => {
@@ -178,13 +185,13 @@ export const IndividualSpendView: React.FC<Props> = ({
   }, [individualAlerts]);
 
   const kpis = useMemo(() => {
-    const totalSpend = roundMoney(individualTx.reduce((s, t) => s + t.amount, 0));
-    const txCount = individualTx.length;
+    const totalSpend = roundMoney(individualSpendTx.reduce((s, t) => s + t.amount, 0));
+    const txCount = individualSpendTx.length;
     const avgTx = txCount > 0 ? roundMoney(totalSpend / txCount) : 0;
-    const maxTx = txCount > 0 ? roundMoney(Math.max(...individualTx.map((t) => t.amount))) : 0;
+    const maxTx = txCount > 0 ? roundMoney(Math.max(...individualSpendTx.map((t) => t.amount))) : 0;
     const activeAlerts = individualAlerts.filter((a) => a.status !== 'waived');
     const totalDeductions = roundMoney(activeAlerts.reduce((s, a) => s + a.deductionAmount, 0));
-    const receiptsOnFile = individualTx.filter((t) => t.hasReceipt).length;
+    const receiptsOnFile = individualSpendTx.filter((t) => t.hasReceipt).length;
     const receiptRate = txCount > 0 ? roundMoney((receiptsOnFile / txCount) * 100) : 100;
     const periodLimit = activeCard
       ? roundMoney(activeCard.monthlyLimit * (timeframe === 'fy' ? 12 : 1))
@@ -208,13 +215,13 @@ export const IndividualSpendView: React.FC<Props> = ({
       utilizationPct,
       salaryImpactPct,
     };
-  }, [individualTx, individualAlerts, activeCard, timeframe]);
+  }, [individualSpendTx, individualAlerts, activeCard, timeframe]);
 
   const trendData = useMemo(() => {
     if (!activeCard) return [];
     if (timeframe === 'fy') {
       return fiscalMonths.map((m) => {
-        const mTx = individualTx.filter((t) => t.month === m);
+        const mTx = individualSpendTx.filter((t) => t.month === m);
         const mAlerts = individualAlerts.filter((a) => a.month === m && a.status !== 'waived');
         const [y, mo] = m.split('-').map(Number);
         const shortLabel = new Intl.DateTimeFormat('en-US', { month: 'short' }).format(
@@ -234,7 +241,7 @@ export const IndividualSpendView: React.FC<Props> = ({
     const [y, mo] = month.split('-').map(Number);
     const daysInMonth = new Date(y, mo, 0).getDate();
     const byDay = new Map<string, { spend: number; deductions: number; txCount: number }>();
-    for (const tx of individualTx) {
+    for (const tx of individualSpendTx) {
       const prev = byDay.get(tx.date) ?? { spend: 0, deductions: 0, txCount: 0 };
       byDay.set(tx.date, {
         spend: roundMoney(prev.spend + tx.amount),
@@ -264,11 +271,11 @@ export const IndividualSpendView: React.FC<Props> = ({
       });
     }
     return rows;
-  }, [activeCard, timeframe, fiscalMonths, individualTx, individualAlerts, month]);
+  }, [activeCard, timeframe, fiscalMonths, individualSpendTx, individualAlerts, month]);
 
   const categoryData = useMemo(() => {
     const map = new Map<string, { category: string; spend: number; count: number }>();
-    for (const tx of individualTx) {
+    for (const tx of individualSpendTx) {
       const prev = map.get(tx.category) ?? { category: tx.category, spend: 0, count: 0 };
       map.set(tx.category, {
         category: tx.category,
@@ -279,14 +286,14 @@ export const IndividualSpendView: React.FC<Props> = ({
     return Array.from(map.values())
       .sort((a, b) => b.spend - a.spend)
       .slice(0, 8);
-  }, [individualTx]);
+  }, [individualSpendTx]);
 
   const dayOfWeekData = useMemo(() => {
     const map = new Map<DayOfWeek, { day: DayOfWeek; spend: number; count: number; isWeekend: boolean }>();
     for (const d of WEEK_DAYS) {
       map.set(d, { day: d, spend: 0, count: 0, isWeekend: d === 'Sat' || d === 'Sun' });
     }
-    for (const tx of individualTx) {
+    for (const tx of individualSpendTx) {
       const entry = map.get(tx.dayOfWeek);
       if (entry) {
         entry.spend = roundMoney(entry.spend + tx.amount);
@@ -294,7 +301,7 @@ export const IndividualSpendView: React.FC<Props> = ({
       }
     }
     return WEEK_DAYS.map((d) => map.get(d)!);
-  }, [individualTx]);
+  }, [individualSpendTx]);
 
   const handleDownloadTransactionsCsv = () => {
     if (!activeCard) return;
@@ -849,7 +856,14 @@ export const IndividualSpendView: React.FC<Props> = ({
                             <div className="text-[11px] text-slate-500">{tx.dayOfWeek}</div>
                           </td>
                           <td className="py-2.5 px-3 text-slate-100">
-                            <div>{tx.merchant}</div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>{tx.merchant}</span>
+                              {tx.parentTransactionId && (
+                                <span className="text-[10px] font-medium text-sky-300 bg-sky-400/10 border border-sky-400/20 px-1.5 py-0.5 rounded">
+                                  Cash split
+                                </span>
+                              )}
+                            </div>
                             {tx.notes && (
                               <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
                                 {tx.notes}

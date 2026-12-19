@@ -11,7 +11,67 @@ import {
   DepartmentReportRow,
   EmployeeReportRow,
   MonthlyReport,
+  ReconciliationStatus,
 } from '../types';
+
+export interface CashReconciliationSummary {
+  childTransactions: CardTransaction[];
+  loggedSpend: number;
+  verifiedSpend: number;
+  unverifiedSpend: number;
+  cashReturned: number;
+  accountedTotal: number;
+  unaccountedBalance: number;
+  overAllocated: number;
+  status: ReconciliationStatus;
+}
+
+export function isCashWithdrawalTx(tx: CardTransaction): boolean {
+  if (tx.parentTransactionId) return false;
+  if (tx.isCashWithdrawal) return true;
+  if (tx.category.toLowerCase().trim() === 'cash advance') return true;
+  return /\b(atm|cash withdrawal|cash advance)\b/i.test(tx.merchant);
+}
+
+export function computeCashReconciliation(
+  parentTx: CardTransaction,
+  allTransactions: CardTransaction[]
+): CashReconciliationSummary {
+  const childTransactions = allTransactions
+    .filter((t) => t.parentTransactionId === parentTx.id)
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const loggedSpend = roundMoney(childTransactions.reduce((sum, t) => sum + t.amount, 0));
+  const verifiedSpend = roundMoney(
+    childTransactions.filter((t) => t.hasReceipt).reduce((sum, t) => sum + t.amount, 0)
+  );
+  const unverifiedSpend = roundMoney(Math.max(0, loggedSpend - verifiedSpend));
+  const cashReturned = roundMoney(Math.max(0, Number(parentTx.cashReturnedAmount) || 0));
+  const accountedTotal = roundMoney(verifiedSpend + cashReturned);
+  const rawUnaccounted = roundMoney(parentTx.amount - accountedTotal);
+  const unaccountedBalance = rawUnaccounted <= 0.009 ? 0 : rawUnaccounted;
+  const overAllocated = roundMoney(Math.max(0, loggedSpend + cashReturned - parentTx.amount));
+
+  let status: ReconciliationStatus = 'unreconciled';
+  if (unaccountedBalance === 0) {
+    status = 'reconciled';
+  } else if (accountedTotal > 0 || loggedSpend > 0) {
+    status = 'partial';
+  }
+
+  return {
+    childTransactions,
+    loggedSpend,
+    verifiedSpend,
+    unverifiedSpend,
+    cashReturned,
+    accountedTotal,
+    unaccountedBalance,
+    overAllocated,
+    status,
+  };
+}
 
 export interface EvaluatedViolation {
   key: string;
@@ -170,6 +230,9 @@ export function evaluateCompliance(
   const merchantDayTotals = new Map<string, { count: number; total: number }>();
 
   for (const tx of monthTx) {
+    // Child expenses paid out of a cash withdrawal are not separate card swipes
+    if (tx.parentTransactionId) continue;
+
     const dayKey = `${tx.cardId}|${tx.date}`;
     dailyCounts.set(dayKey, (dailyCounts.get(dayKey) ?? 0) + 1);
 
@@ -185,9 +248,16 @@ export function evaluateCompliance(
     const card = cardMap.get(tx.cardId);
     if (!card) continue;
 
+    const isChildSplit = Boolean(tx.parentTransactionId);
+    const isWithdrawal = isCashWithdrawalTx(tx);
+    const recon = isWithdrawal ? computeCashReconciliation(tx, transactions) : null;
+
+    // Exclude child cash-spend items from cumulative card spend to avoid double-counting
     const prevSpend = cardRunningSpend.get(tx.cardId) ?? 0;
-    const nextSpend = prevSpend + tx.amount;
-    cardRunningSpend.set(tx.cardId, nextSpend);
+    const nextSpend = isChildSplit ? prevSpend : prevSpend + tx.amount;
+    if (!isChildSplit) {
+      cardRunningSpend.set(tx.cardId, nextSpend);
+    }
 
     for (const rule of activeRules) {
       if (rule.department !== 'All' && rule.department !== card.department) {
@@ -209,6 +279,7 @@ export function evaluateCompliance(
           });
         }
       } else if (rule.type === 'monthly_limit') {
+        if (isChildSplit) continue;
         const cap = rule.threshold > 0 ? rule.threshold : card.monthlyLimit;
         if (nextSpend > cap) {
           const excessThisTx = prevSpend >= cap ? tx.amount : nextSpend - cap;
@@ -227,14 +298,33 @@ export function evaluateCompliance(
           (rc) => rc.toLowerCase().trim() === normalizedCat
         );
         if (isRestricted) {
-          violations.push({
-            key,
-            transaction: tx,
-            card,
-            rule,
-            reason: `Restricted merchant category "${tx.category}" charged at ${tx.merchant}.`,
-            deductionAmount: calculateDeduction(rule, tx.amount, tx.amount),
-          });
+          if (isWithdrawal && normalizedCat === 'cash advance' && recon) {
+            // Fully accounted cash withdrawals with receipts/returned cash clear the Cash Advance deduction
+            if (recon.unaccountedBalance <= 0) continue;
+            const breakdown = `${formatCurrency(recon.verifiedSpend)} verified across ${recon.childTransactions.filter((c) => c.hasReceipt).length} receipt${recon.childTransactions.filter((c) => c.hasReceipt).length === 1 ? '' : 's'}${recon.cashReturned > 0 ? ` + ${formatCurrency(recon.cashReturned)} cash returned` : ''}`;
+            violations.push({
+              key,
+              transaction: tx,
+              card,
+              rule,
+              reason:
+                recon.accountedTotal > 0 || recon.loggedSpend > 0
+                  ? `Cash withdrawal of ${formatCurrency(tx.amount)} is partially reconciled (${breakdown}). Only the unaccounted ${formatCurrency(recon.unaccountedBalance)} is deducted.`
+                  : `Unreconciled cash withdrawal of ${formatCurrency(tx.amount)} at ${tx.merchant}. Link split expense receipts or log returned cash to reduce this deduction.`,
+              deductionAmount: calculateDeduction(rule, recon.unaccountedBalance, recon.unaccountedBalance),
+            });
+          } else {
+            violations.push({
+              key,
+              transaction: tx,
+              card,
+              rule,
+              reason: isChildSplit
+                ? `Restricted category "${tx.category}" inside cash withdrawal split at ${tx.merchant}.`
+                : `Restricted merchant category "${tx.category}" charged at ${tx.merchant}.`,
+              deductionAmount: calculateDeduction(rule, tx.amount, tx.amount),
+            });
+          }
         }
       } else if (rule.type === 'weekend_spend') {
         const isWeekend = tx.dayOfWeek === 'Sat' || tx.dayOfWeek === 'Sun';
@@ -253,7 +343,29 @@ export function evaluateCompliance(
           });
         }
       } else if (rule.type === 'missing_receipt') {
-        if (!tx.hasReceipt && tx.amount >= rule.threshold) {
+        // Child missing-receipt amounts are already counted in parent cash withdrawal unaccounted balance
+        if (isChildSplit) continue;
+        if (isWithdrawal && recon) {
+          if (recon.unaccountedBalance <= 0) continue;
+          if (tx.amount >= rule.threshold) {
+            const breakdown = `${formatCurrency(recon.verifiedSpend)} verified${recon.cashReturned > 0 ? ` + ${formatCurrency(recon.cashReturned)} returned` : ''}`;
+            violations.push({
+              key,
+              transaction: tx,
+              card,
+              rule,
+              reason:
+                recon.accountedTotal > 0 || recon.loggedSpend > 0
+                  ? `Cash withdrawal (${formatCurrency(tx.amount)}) still has ${formatCurrency(recon.unaccountedBalance)} unaccounted (${breakdown}). Upload remaining invoices or log cash returned.`
+                  : `Missing itemized receipts for cash withdrawal of ${formatCurrency(tx.amount)} (required for >= ${formatCurrency(rule.threshold)}).`,
+              deductionAmount: calculateDeduction(
+                rule,
+                recon.unaccountedBalance,
+                Math.max(0, recon.unaccountedBalance - rule.threshold)
+              ),
+            });
+          }
+        } else if (!tx.hasReceipt && tx.amount >= rule.threshold) {
           violations.push({
             key,
             transaction: tx,
@@ -268,6 +380,7 @@ export function evaluateCompliance(
           });
         }
       } else if (rule.type === 'daily_velocity') {
+        if (isChildSplit) continue;
         const dayKey = `${tx.cardId}|${tx.date}`;
         const count = dailyCounts.get(dayKey) ?? 0;
         if (count > rule.threshold) {
@@ -281,6 +394,7 @@ export function evaluateCompliance(
           });
         }
       } else if (rule.type === 'split_transaction') {
+        if (isChildSplit) continue;
         const merchKey = `${tx.cardId}|${tx.date}|${tx.merchant.toLowerCase().trim()}`;
         const agg = merchantDayTotals.get(merchKey);
         if (agg && agg.count >= 2 && agg.total > rule.threshold) {
@@ -313,7 +427,8 @@ export function buildMonthlyReportSnapshot(
   alerts: ComplianceAlert[],
   departments: string[] = DEPARTMENTS
 ): Omit<MonthlyReport, 'id' | 'createdAt' | 'updatedAt'> {
-  const monthTx = transactions.filter((t) => t.month === month);
+  // Exclude child cash-spend items from spend totals to prevent double-counting
+  const monthTx = transactions.filter((t) => t.month === month && !t.parentTransactionId);
   const monthAlerts = alerts.filter((a) => a.month === month);
 
   const totalSpend = roundMoney(monthTx.reduce((sum, t) => sum + t.amount, 0));
@@ -482,7 +597,8 @@ export function buildAnnualReportSnapshot(
   const months = getFiscalYearMonths(startYear, safeStart);
   const monthSet = new Set(months);
 
-  const yearTx = transactions.filter((t) => monthSet.has(t.month));
+  // Exclude child cash-spend items from spend totals to prevent double-counting
+  const yearTx = transactions.filter((t) => monthSet.has(t.month) && !t.parentTransactionId);
   const yearAlerts = alerts.filter((a) => monthSet.has(a.month));
 
   const totalSpend = roundMoney(yearTx.reduce((sum, t) => sum + t.amount, 0));
@@ -643,3 +759,147 @@ export function downloadCsv(filename: string, headers: string[], rows: (string |
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export function isUnmatchedInvoice(inv: { transactionId?: string; matchStatus?: string }): boolean {
+  return inv.matchStatus === 'unmatched' || !inv.transactionId;
+}
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'inc', 'ltd', 'llc', 'pty', 'corp', 'co', 'sa', 'pos', 'card',
+  'payment', 'purchase', 'online', 'store', 'shop', 'services', 'service', 'group',
+]);
+
+function normalizeMerchantTokens(raw: string): string[] {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
+}
+
+function dayDiff(dateA: string, dateB: string): number {
+  const a = new Date(`${dateA}T00:00:00Z`).getTime();
+  const b = new Date(`${dateB}T00:00:00Z`).getTime();
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 999;
+  return Math.abs(Math.round((a - b) / (1000 * 60 * 60 * 24)));
+}
+
+export interface InvoiceTxMatchScore {
+  score: number;
+  amountDiff: number;
+  daysApart: number;
+  reason: string;
+}
+
+export function scoreInvoiceTransactionMatch(
+  inv: { cardId: string; amount: number; invoiceDate: string; vendor: string },
+  tx: { cardId: string; amount: number; date: string; merchant: string; parentTransactionId?: string }
+): InvoiceTxMatchScore {
+  if (inv.cardId !== tx.cardId) {
+    return { score: 0, amountDiff: 999999, daysApart: 999, reason: 'Different card' };
+  }
+  const amountDiff = Math.abs(roundMoney(inv.amount - tx.amount));
+  const daysApart = dayDiff(inv.invoiceDate, tx.date);
+  const tolerance = Math.max(1, roundMoney(tx.amount * 0.02));
+
+  let score = 0;
+  const reasons: string[] = [];
+
+  if (amountDiff <= 0.01) {
+    score += 60;
+    reasons.push('Exact amount');
+  } else if (amountDiff <= tolerance) {
+    score += 35;
+    reasons.push('Close amount');
+  }
+
+  if (daysApart === 0) {
+    score += 30;
+    reasons.push('Same date');
+  } else if (daysApart <= 3) {
+    score += 24;
+    reasons.push(`${daysApart}d apart`);
+  } else if (daysApart <= 7) {
+    score += 15;
+    reasons.push(`${daysApart}d apart`);
+  } else if (daysApart <= 14) {
+    score += 6;
+    reasons.push(`${daysApart}d apart`);
+  }
+
+  const invNorm = inv.vendor.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const txNorm = tx.merchant.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (invNorm.length >= 3 && txNorm.length >= 3) {
+    if (invNorm === txNorm || invNorm.includes(txNorm) || txNorm.includes(invNorm)) {
+      score += 35;
+      reasons.push('Vendor match');
+    } else {
+      const invTokens = new Set(normalizeMerchantTokens(inv.vendor));
+      const txTokens = normalizeMerchantTokens(tx.merchant);
+      if (txTokens.some((tok) => invTokens.has(tok))) {
+        score += 25;
+        reasons.push('Similar vendor');
+      }
+    }
+  }
+
+  return {
+    score,
+    amountDiff,
+    daysApart,
+    reason: reasons.join(' · ') || 'Manual candidate',
+  };
+}
+
+export interface AutoMatchedInvoicePair {
+  invoice: { id: string; cardId: string; transactionId: string; vendor: string; amount: number; invoiceDate: string; status: string };
+  transaction: CardTransaction;
+  score: number;
+  reason: string;
+}
+
+export function matchUnmatchedInvoicesToTransactions<
+  TInv extends { id: string; cardId: string; transactionId: string; matchStatus?: string; vendor: string; amount: number; invoiceDate: string; status: string }
+>(
+  invoices: TInv[],
+  candidateTransactions: CardTransaction[]
+): { invoice: TInv; transaction: CardTransaction; score: number; reason: string }[] {
+  const unmatched = invoices.filter((i) => isUnmatchedInvoice(i) && i.status !== 'rejected');
+  if (unmatched.length === 0 || candidateTransactions.length === 0) return [];
+
+  const primaryTx = candidateTransactions.filter((t) => !t.parentTransactionId);
+  const candidates: { invoice: TInv; transaction: CardTransaction; score: number; reason: string }[] = [];
+
+  for (const inv of unmatched) {
+    for (const tx of primaryTx) {
+      if (inv.cardId !== tx.cardId) continue;
+      const result = scoreInvoiceTransactionMatch(inv, tx);
+      const tolerance = Math.max(1, roundMoney(tx.amount * 0.02));
+      // Strict guard: auto-match only high-confidence pairs within amount tolerance & 14 days
+      if (result.amountDiff <= tolerance && result.daysApart <= 14 && result.score >= 80) {
+        candidates.push({
+          invoice: inv,
+          transaction: tx,
+          score: result.score,
+          reason: result.reason,
+        });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score || a.transaction.date.localeCompare(b.transaction.date));
+
+  const usedInvoiceIds = new Set<string>();
+  const usedTxIds = new Set<string>();
+  const matched: { invoice: TInv; transaction: CardTransaction; score: number; reason: string }[] = [];
+
+  for (const c of candidates) {
+    if (usedInvoiceIds.has(c.invoice.id) || usedTxIds.has(c.transaction.id)) continue;
+    usedInvoiceIds.add(c.invoice.id);
+    usedTxIds.add(c.transaction.id);
+    matched.push(c);
+  }
+
+  return matched;
+}
+

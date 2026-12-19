@@ -56,7 +56,7 @@ export const OverviewView: React.FC<Props> = ({
 }) => {
   const isLight = theme === 'light';
   const monthTx = useMemo(
-    () => transactions.filter((t) => t.month === month),
+    () => transactions.filter((t) => t.month === month && !t.parentTransactionId),
     [transactions, month]
   );
   const monthAlerts = useMemo(

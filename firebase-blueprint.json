@@ -106,6 +106,11 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "cardholderEmail": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Normalized lowercase Google account email linked to this cardholder for restricted self-service portal access"
+        },
         "employeeId": {
           "type": "string",
           "minLength": 1,
@@ -283,6 +288,11 @@
           "minLength": 1,
           "maxLength": 100
         },
+        "cardholderEmail": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Normalized lowercase email of the assigned cardholder for isolated read/upload access"
+        },
         "department": {
           "type": "string",
           "minLength": 1,
@@ -329,6 +339,32 @@
         },
         "violationCount": {
           "type": "number"
+        },
+        "isCashWithdrawal": {
+          "type": "boolean",
+          "description": "True if this transaction is an ATM / cash withdrawal that can be split into itemized child expenses"
+        },
+        "parentTransactionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "If set, links this itemized cash expense to a parent cash withdrawal so it is not double-counted in card spend"
+        },
+        "cashReturnedAmount": {
+          "type": "number",
+          "description": "Unused cash change returned to finance against a cash withdrawal"
+        },
+        "reconciledAmount": {
+          "type": "number",
+          "description": "Total amount accounted for via linked child expenses plus returned cash"
+        },
+        "reconciliationStatus": {
+          "type": "string",
+          "enum": ["unreconciled", "partial", "reconciled"]
+        },
+        "invoiceCount": {
+          "type": "number",
+          "description": "Number of uploaded invoices attached to this transaction"
         },
         "createdAt": {
           "type": "string",
@@ -389,6 +425,11 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "cardholderEmail": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Normalized lowercase email of the assigned cardholder"
         },
         "employeeId": {
           "type": "string",
@@ -598,6 +639,54 @@
         }
       },
       "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "InvoiceRecord": {
+      "title": "InvoiceRecord",
+      "description": "Compact metadata for an uploaded invoice or receipt linked to a corporate card transaction or awaiting bank statement consolidation",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "matchStatus": { "type": "string", "enum": ["unmatched", "matched"] },
+        "cardId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardholderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "cardholderEmail": { "type": "string", "maxLength": 254 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-zA-Z0-9 &\\-/]+$" },
+        "month": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$" },
+        "vendor": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "invoiceNumber": { "type": "string", "maxLength": 80 },
+        "invoiceDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "amount": { "type": "number" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fileSize": { "type": "number" },
+        "hasFile": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "transactionId", "cardId", "cardholderName", "department",
+        "month", "vendor", "invoiceNumber", "invoiceDate", "amount",
+        "fileName", "mimeType", "fileSize", "hasFile", "notes", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "InvoiceFile": {
+      "title": "InvoiceFile",
+      "description": "On-demand downloadable invoice image or PDF data URL (capped below Firestore 1MB limit)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardholderEmail": { "type": "string", "maxLength": 254 },
+        "invoiceId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "dataUrl": { "type": "string", "minLength": 10, "maxLength": 450000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "invoiceId", "fileName", "mimeType", "dataUrl", "createdAt"]
     }
   },
   "firestore": {
@@ -628,6 +717,14 @@
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/MonthlyReport" },
       "description": "Generated monthly compliance reports and payroll deduction summaries"
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/InvoiceRecord" },
+      "description": "Compact metadata for uploaded invoices and receipts"
+    },
+    "/invoiceFiles/{invoiceId}": {
+      "schema": { "$ref": "#/entities/InvoiceFile" },
+      "description": "On-demand downloadable invoice file contents"
     }
   }
 }

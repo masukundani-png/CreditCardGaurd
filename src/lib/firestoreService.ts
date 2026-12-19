@@ -21,6 +21,9 @@ import {
   CorporateCard,
   Department,
   DepartmentRecord,
+  InvoiceFileRecord,
+  InvoiceRecord,
+  InvoiceStatus,
   MonthlyReport,
   UserProfile,
   WorkspaceSettings,
@@ -28,8 +31,11 @@ import {
 import {
   addDays,
   buildMonthlyReportSnapshot,
+  computeCashReconciliation,
   evaluateCompliance,
   getDayOfWeek,
+  isCashWithdrawalTx,
+  matchUnmatchedInvoicesToTransactions,
   roundMoney,
 } from './complianceEngine';
 import {
@@ -49,6 +55,10 @@ function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
   const ts = Date.now().toString(36);
   return `${prefix}_${ts}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+}
+
+export function normalizeEmail(raw?: string | null): string {
+  return (raw ?? '').trim().toLowerCase().slice(0, 254);
 }
 
 export async function ensureUserProfile(
@@ -130,17 +140,19 @@ export interface WorkspaceData {
   alerts: ComplianceAlert[];
   reports: MonthlyReport[];
   departments: DepartmentRecord[];
+  invoices: InvoiceRecord[];
 }
 
 export async function loadWorkspaceData(uid: string): Promise<WorkspaceData> {
   try {
-    const [cardsSnap, rulesSnap, txSnap, alertsSnap, reportsSnap, deptsSnap] = await Promise.all([
+    const [cardsSnap, rulesSnap, txSnap, alertsSnap, reportsSnap, deptsSnap, invoicesSnap] = await Promise.all([
       getDocs(query(collection(db, 'cards'), where('ownerId', '==', uid), limit(100))),
       getDocs(query(collection(db, 'rules'), where('ownerId', '==', uid), limit(150))),
       getDocs(query(collection(db, 'transactions'), where('ownerId', '==', uid), limit(1000))),
       getDocs(query(collection(db, 'alerts'), where('ownerId', '==', uid), limit(1000))),
       getDocs(query(collection(db, 'reports'), where('ownerId', '==', uid), limit(50))),
       getDocs(query(collection(db, 'departments'), where('ownerId', '==', uid), limit(100))),
+      getDocs(query(collection(db, 'invoices'), where('ownerId', '==', uid), limit(300))),
     ]);
 
     const cards = cardsSnap.docs
@@ -180,9 +192,120 @@ export async function loadWorkspaceData(uid: string): Promise<WorkspaceData> {
       .map((d) => ({ id: d.id, ...(d.data() as Omit<DepartmentRecord, 'id'>) }))
       .sort((a, b) => a.name.localeCompare(b.name));
 
-    return { cards, rules, transactions, alerts, reports, departments };
+    const invoices = invoicesSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<InvoiceRecord, 'id'>) }))
+      .sort((a, b) => {
+        const dateCmp = b.invoiceDate.localeCompare(a.invoiceDate);
+        if (dateCmp !== 0) return dateCmp;
+        return getMillis(b.createdAt) - getMillis(a.createdAt);
+      });
+
+    return { cards, rules, transactions, alerts, reports, departments, invoices };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'workspace');
+  }
+}
+
+export interface CardholderWorkspaceData {
+  cards: CorporateCard[];
+  transactions: CardTransaction[];
+  alerts: ComplianceAlert[];
+  invoices: InvoiceRecord[];
+}
+
+export async function loadCardholderWorkspaceData(email: string): Promise<CardholderWorkspaceData> {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) {
+    return { cards: [], transactions: [], alerts: [], invoices: [] };
+  }
+  try {
+    const [cardsSnap, txSnap, alertsSnap, invoicesSnap] = await Promise.all([
+      getDocs(query(collection(db, 'cards'), where('cardholderEmail', '==', cleanEmail), limit(10))),
+      getDocs(query(collection(db, 'transactions'), where('cardholderEmail', '==', cleanEmail), limit(500))),
+      getDocs(query(collection(db, 'alerts'), where('cardholderEmail', '==', cleanEmail), limit(300))),
+      getDocs(query(collection(db, 'invoices'), where('cardholderEmail', '==', cleanEmail), limit(300))),
+    ]);
+
+    const getMillis = (val: unknown): number => {
+      if (val && typeof val === 'object' && 'toMillis' in val && typeof (val as { toMillis: () => number }).toMillis === 'function') {
+        return (val as { toMillis: () => number }).toMillis();
+      }
+      return 0;
+    };
+
+    const cards = cardsSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<CorporateCard, 'id'>) }))
+      .sort((a, b) => a.cardholderName.localeCompare(b.cardholderName));
+
+    const transactions = txSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<CardTransaction, 'id'>) }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+
+    const alerts = alertsSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<ComplianceAlert, 'id'>) }))
+      .sort((a, b) => b.txDate.localeCompare(a.txDate));
+
+    const invoices = invoicesSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<InvoiceRecord, 'id'>) }))
+      .sort((a, b) => {
+        const dateCmp = b.invoiceDate.localeCompare(a.invoiceDate);
+        if (dateCmp !== 0) return dateCmp;
+        return getMillis(b.createdAt) - getMillis(a.createdAt);
+      });
+
+    return { cards, transactions, alerts, invoices };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'cardholder_workspace');
+  }
+}
+
+async function syncCardholderEmailForCard(
+  ownerId: string,
+  cardId: string,
+  nextEmail: string
+): Promise<void> {
+  const [txSnap, invSnap, alertSnap] = await Promise.all([
+    getDocs(query(collection(db, 'transactions'), where('ownerId', '==', ownerId), limit(1000))),
+    getDocs(query(collection(db, 'invoices'), where('ownerId', '==', ownerId), limit(300))),
+    getDocs(query(collection(db, 'alerts'), where('ownerId', '==', ownerId), limit(1000))),
+  ]);
+
+  const batch = writeBatch(db);
+  let updates = 0;
+
+  for (const d of txSnap.docs) {
+    const data = d.data();
+    if (data.cardId === cardId && (data.cardholderEmail ?? '') !== nextEmail) {
+      batch.update(doc(db, 'transactions', d.id), {
+        cardholderEmail: nextEmail,
+        updatedAt: serverTimestamp(),
+      });
+      updates++;
+    }
+  }
+  for (const d of invSnap.docs) {
+    const data = d.data();
+    if (data.cardId === cardId && (data.cardholderEmail ?? '') !== nextEmail) {
+      batch.update(doc(db, 'invoices', d.id), {
+        cardholderEmail: nextEmail,
+        updatedAt: serverTimestamp(),
+      });
+      updates++;
+    }
+  }
+  for (const d of alertSnap.docs) {
+    const data = d.data();
+    if (data.cardId === cardId && (data.cardholderEmail ?? '') !== nextEmail) {
+      batch.update(doc(db, 'alerts', d.id), {
+        cardholderEmail: nextEmail,
+        updatedAt: serverTimestamp(),
+      });
+      updates++;
+    }
+  }
+
+  if (updates > 0) {
+    await batch.commit();
   }
 }
 
@@ -433,6 +556,7 @@ export async function saveCard(
   input: {
     id?: string;
     cardholderName: string;
+    cardholderEmail?: string;
     employeeId: string;
     department: Department;
     last4: string;
@@ -445,10 +569,18 @@ export async function saveCard(
 ): Promise<string> {
   const id = input.id || makeId('card');
   const path = `cards/${id}`;
+  const cleanEmail = normalizeEmail(input.cardholderEmail);
   try {
     if (input.id) {
+      const existingSnap = await getDoc(doc(db, 'cards', id));
+      const prevEmail = existingSnap.exists()
+        ? normalizeEmail(existingSnap.data()?.cardholderEmail)
+        : '';
+      const ownerId = existingSnap.exists() ? String(existingSnap.data()?.ownerId || uid) : uid;
+
       await updateDoc(doc(db, 'cards', id), {
         cardholderName: sanitizeString(input.cardholderName, 100),
+        cardholderEmail: cleanEmail,
         employeeId: sanitizeString(input.employeeId.replace(/[^a-zA-Z0-9_-]/g, '-'), 40),
         department: input.department,
         last4: input.last4.replace(/\D/g, '').slice(-4).padStart(4, '0'),
@@ -459,10 +591,15 @@ export async function saveCard(
         active: input.active,
         updatedAt: serverTimestamp(),
       });
+
+      if (prevEmail !== cleanEmail) {
+        await syncCardholderEmailForCard(ownerId, id, cleanEmail);
+      }
     } else {
       await setDoc(doc(db, 'cards', id), {
         ownerId: uid,
         cardholderName: sanitizeString(input.cardholderName, 100),
+        ...(cleanEmail ? { cardholderEmail: cleanEmail } : {}),
         employeeId: sanitizeString(input.employeeId.replace(/[^a-zA-Z0-9_-]/g, '-'), 40),
         department: input.department,
         last4: input.last4.replace(/\D/g, '').slice(-4).padStart(4, '0'),
@@ -623,6 +760,8 @@ export async function logTransaction(
     date: string;
     hasReceipt: boolean;
     notes: string;
+    isCashWithdrawal?: boolean;
+    parentTransactionId?: string;
   },
   receiptDeadlineDays = 3
 ): Promise<CardTransaction> {
@@ -630,15 +769,23 @@ export async function logTransaction(
   const month = input.date.slice(0, 7);
   const dayOfWeek = getDayOfWeek(input.date);
   const receiptDueDate = addDays(input.date, Math.max(1, receiptDeadlineDays));
-  const txDoc = {
-    ownerId: uid,
+  const isWithdrawal = !input.parentTransactionId && (
+    Boolean(input.isCashWithdrawal) ||
+    input.category.toLowerCase().trim() === 'cash advance'
+  );
+  const cleanAmount = roundMoney(Math.max(0, input.amount));
+  const cleanCardholderEmail = normalizeEmail(card.cardholderEmail);
+  const resolvedOwnerId = card.ownerId || uid;
+  const txDoc: Record<string, unknown> = {
+    ownerId: resolvedOwnerId,
     month,
     cardId: card.id,
     cardholderName: card.cardholderName,
+    ...(cleanCardholderEmail ? { cardholderEmail: cleanCardholderEmail } : {}),
     department: card.department,
     merchant: sanitizeString(input.merchant, 140),
     category: sanitizeString(input.category, 60),
-    amount: roundMoney(Math.max(0, input.amount)),
+    amount: cleanAmount,
     date: input.date,
     dayOfWeek,
     hasReceipt: input.hasReceipt,
@@ -646,13 +793,24 @@ export async function logTransaction(
     notes: sanitizeString(input.notes, 300),
     complianceStatus: 'pending' as const,
     violationCount: 0,
+    ...(isWithdrawal
+      ? {
+          isCashWithdrawal: true,
+          cashReturnedAmount: 0,
+          reconciledAmount: 0,
+          reconciliationStatus: 'unreconciled' as const,
+        }
+      : {}),
+    ...(input.parentTransactionId
+      ? { parentTransactionId: sanitizeString(input.parentTransactionId, 128) }
+      : {}),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
   try {
     await setDoc(doc(db, 'transactions', id), txDoc);
-    return { id, ...txDoc };
+    return { id, ...(txDoc as Omit<CardTransaction, 'id'>) };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `transactions/${id}`);
   }
@@ -674,19 +832,331 @@ export async function toggleTransactionReceipt(
 
 export async function deleteTransaction(
   txId: string,
-  relatedAlerts: ComplianceAlert[]
+  relatedAlerts: ComplianceAlert[],
+  relatedInvoices: InvoiceRecord[] = [],
+  allTransactions: CardTransaction[] = []
 ): Promise<void> {
+  const childTxIds = allTransactions
+    .filter((t) => t.parentTransactionId === txId)
+    .map((t) => t.id);
+  const removedTxIds = new Set<string>([txId, ...childTxIds]);
+
   const batch = writeBatch(db);
-  batch.delete(doc(db, 'transactions', txId));
+  for (const id of removedTxIds) {
+    batch.delete(doc(db, 'transactions', id));
+  }
   for (const a of relatedAlerts) {
-    if (a.transactionId === txId) {
+    if (removedTxIds.has(a.transactionId)) {
       batch.delete(doc(db, 'alerts', a.id));
+    }
+  }
+  for (const inv of relatedInvoices) {
+    if (removedTxIds.has(inv.transactionId)) {
+      batch.delete(doc(db, 'invoices', inv.id));
+      if (inv.hasFile) {
+        batch.delete(doc(db, 'invoiceFiles', inv.id));
+      }
     }
   }
   try {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `transactions/${txId}`);
+  }
+}
+
+export interface UploadInvoiceInput {
+  uid: string;
+  transaction?: CardTransaction | null;
+  card?: CorporateCard | null;
+  vendor: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  amount: number;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  dataUrl?: string;
+  notes: string;
+  existingInvoiceCount?: number;
+}
+
+export async function uploadInvoice(input: UploadInvoiceInput): Promise<InvoiceRecord> {
+  const invoiceId = makeId('inv');
+  const linkedTx = input.transaction ?? null;
+  const targetCard = input.card ?? null;
+  if (!linkedTx && !targetCard) {
+    throw new Error('Either a transaction or a corporate card is required to upload an invoice.');
+  }
+
+  const cleanFileName = sanitizeString(input.fileName.trim() || 'invoice', 180);
+  const cleanMimeType = sanitizeString(input.mimeType.trim() || 'application/octet-stream', 80);
+  const cleanDataUrl = input.dataUrl && input.dataUrl.length >= 10 && input.dataUrl.length <= 450000
+    ? input.dataUrl
+    : undefined;
+  const hasFile = Boolean(cleanDataUrl);
+
+  const resolvedOwnerId = linkedTx?.ownerId || targetCard?.ownerId || input.uid;
+  const cleanCardholderEmail = normalizeEmail(linkedTx?.cardholderEmail ?? targetCard?.cardholderEmail);
+  const safeInvoiceDate = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(input.invoiceDate)
+    ? input.invoiceDate
+    : linkedTx?.date || new Date().toISOString().slice(0, 10);
+  const resolvedMonth = linkedTx ? linkedTx.month : safeInvoiceDate.slice(0, 7);
+
+  const invoiceData = {
+    ownerId: resolvedOwnerId,
+    transactionId: linkedTx ? linkedTx.id : '',
+    matchStatus: (linkedTx ? 'matched' : 'unmatched') as 'matched' | 'unmatched',
+    cardId: linkedTx ? linkedTx.cardId : targetCard!.id,
+    cardholderName: sanitizeString(linkedTx ? linkedTx.cardholderName : targetCard!.cardholderName, 100),
+    ...(cleanCardholderEmail ? { cardholderEmail: cleanCardholderEmail } : {}),
+    department: linkedTx ? linkedTx.department : targetCard!.department,
+    month: resolvedMonth,
+    vendor: sanitizeString(input.vendor.trim() || linkedTx?.merchant || 'Unknown vendor', 140),
+    invoiceNumber: sanitizeString(input.invoiceNumber.trim(), 80),
+    invoiceDate: safeInvoiceDate,
+    amount: roundMoney(Math.max(0, input.amount)),
+    fileName: cleanFileName,
+    mimeType: cleanMimeType,
+    fileSize: Math.min(5000000, Math.max(0, Math.round(input.fileSize))),
+    hasFile,
+    notes: sanitizeString(input.notes.trim(), 300),
+    status: 'pending' as InvoiceStatus,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'invoices', invoiceId), invoiceData);
+    if (cleanDataUrl) {
+      batch.set(doc(db, 'invoiceFiles', invoiceId), {
+        ownerId: resolvedOwnerId,
+        ...(cleanCardholderEmail ? { cardholderEmail: cleanCardholderEmail } : {}),
+        invoiceId,
+        fileName: cleanFileName,
+        mimeType: cleanMimeType,
+        dataUrl: cleanDataUrl,
+        createdAt: serverTimestamp(),
+      });
+    }
+    if (linkedTx) {
+      const nextCount = Math.min(500, Math.max(1, (input.existingInvoiceCount ?? linkedTx.invoiceCount ?? 0) + 1));
+      batch.update(doc(db, 'transactions', linkedTx.id), {
+        hasReceipt: true,
+        invoiceCount: nextCount,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return { id: invoiceId, ...invoiceData };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `invoices/${invoiceId}`);
+  }
+}
+
+export async function getInvoiceFile(invoiceId: string): Promise<InvoiceFileRecord | null> {
+  const path = `invoiceFiles/${invoiceId}`;
+  try {
+    const snap = await getDoc(doc(db, 'invoiceFiles', invoiceId));
+    if (!snap.exists()) return null;
+    return { id: snap.id, ...(snap.data() as Omit<InvoiceFileRecord, 'id'>) };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function updateInvoiceStatus(
+  invoiceId: string,
+  status: InvoiceStatus,
+  notes?: string
+): Promise<void> {
+  const path = `invoices/${invoiceId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      status,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof notes === 'string') {
+      payload.notes = sanitizeString(notes, 300);
+    }
+    await updateDoc(doc(db, 'invoices', invoiceId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteInvoice(
+  invoice: InvoiceRecord,
+  remainingTxInvoicesCount: number
+): Promise<void> {
+  const path = `invoices/${invoice.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'invoices', invoice.id));
+    if (invoice.hasFile) {
+      batch.delete(doc(db, 'invoiceFiles', invoice.id));
+    }
+    if (invoice.transactionId) {
+      batch.update(doc(db, 'transactions', invoice.transactionId), {
+        invoiceCount: Math.max(0, remainingTxInvoicesCount),
+        hasReceipt: remainingTxInvoicesCount > 0,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function linkInvoiceToTransaction(
+  invoice: InvoiceRecord,
+  transaction: CardTransaction,
+  existingInvoiceCount = 0
+): Promise<void> {
+  const path = `invoices/${invoice.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'invoices', invoice.id), {
+      transactionId: transaction.id,
+      matchStatus: 'matched',
+      month: transaction.month,
+      updatedAt: serverTimestamp(),
+    });
+    const nextCount = Math.min(500, Math.max(1, Math.max(existingInvoiceCount, transaction.invoiceCount ?? 0) + 1));
+    batch.update(doc(db, 'transactions', transaction.id), {
+      hasReceipt: true,
+      invoiceCount: nextCount,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function consolidateInvoicesForTransactions(
+  newTransactions: CardTransaction[],
+  allInvoices: InvoiceRecord[]
+): Promise<{ matchedCount: number; matchedTxIds: string[] }> {
+  const matches = matchUnmatchedInvoicesToTransactions(allInvoices, newTransactions);
+  if (matches.length === 0) {
+    return { matchedCount: 0, matchedTxIds: [] };
+  }
+  const txInvoiceCounts = new Map<string, number>();
+  for (const inv of allInvoices) {
+    if (inv.transactionId) {
+      txInvoiceCounts.set(inv.transactionId, (txInvoiceCounts.get(inv.transactionId) ?? 0) + 1);
+    }
+  }
+  try {
+    const batch = writeBatch(db);
+    for (const pair of matches) {
+      const nextCount = Math.min(500, (txInvoiceCounts.get(pair.transaction.id) ?? 0) + 1);
+      txInvoiceCounts.set(pair.transaction.id, nextCount);
+      batch.update(doc(db, 'invoices', pair.invoice.id), {
+        transactionId: pair.transaction.id,
+        matchStatus: 'matched',
+        month: pair.transaction.month,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'transactions', pair.transaction.id), {
+        hasReceipt: true,
+        invoiceCount: nextCount,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return {
+      matchedCount: matches.length,
+      matchedTxIds: matches.map((m) => m.transaction.id),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'invoices_consolidate');
+  }
+}
+
+export async function logCashSplitExpense(
+  uid: string,
+  parentTx: CardTransaction,
+  card: CorporateCard,
+  input: {
+    merchant: string;
+    category: string;
+    amount: number;
+    date: string;
+    hasReceipt: boolean;
+    notes: string;
+  },
+  receiptDeadlineDays = 3,
+  invoiceFile?: {
+    vendor?: string;
+    invoiceNumber?: string;
+    fileName: string;
+    mimeType: string;
+    fileSize: number;
+    dataUrl: string;
+  }
+): Promise<CardTransaction> {
+  // Commit the child transaction first so Firestore rules' exists()/get() passes if attaching an invoice
+  const childTx = await logTransaction(
+    uid,
+    card,
+    {
+      merchant: input.merchant,
+      category: input.category,
+      amount: input.amount,
+      date: input.date,
+      hasReceipt: input.hasReceipt || Boolean(invoiceFile),
+      notes: input.notes,
+      parentTransactionId: parentTx.id,
+    },
+    receiptDeadlineDays
+  );
+
+  if (invoiceFile) {
+    await uploadInvoice({
+      uid,
+      transaction: childTx,
+      vendor: invoiceFile.vendor || input.merchant,
+      invoiceNumber: invoiceFile.invoiceNumber || '',
+      invoiceDate: input.date,
+      amount: input.amount,
+      fileName: invoiceFile.fileName,
+      mimeType: invoiceFile.mimeType,
+      fileSize: invoiceFile.fileSize,
+      dataUrl: invoiceFile.dataUrl,
+      notes: input.notes,
+      existingInvoiceCount: 0,
+    });
+  }
+
+  return childTx;
+}
+
+export async function updateCashReturned(
+  parentTx: CardTransaction,
+  cashReturnedAmount: number,
+  allTransactions: CardTransaction[],
+  setWithdrawalFlag = true
+): Promise<void> {
+  const cleanReturned = roundMoney(Math.max(0, cashReturnedAmount));
+  const updatedParent: CardTransaction = {
+    ...parentTx,
+    cashReturnedAmount: cleanReturned,
+  };
+  const recon = computeCashReconciliation(updatedParent, allTransactions);
+  try {
+    await updateDoc(doc(db, 'transactions', parentTx.id), {
+      ...(setWithdrawalFlag && !parentTx.isCashWithdrawal ? { isCashWithdrawal: true } : {}),
+      cashReturnedAmount: cleanReturned,
+      reconciledAmount: recon.accountedTotal,
+      reconciliationStatus: recon.status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `transactions/${parentTx.id}`);
   }
 }
 
@@ -718,17 +1188,21 @@ export async function runComplianceAudit(
   let newAlerts = 0;
   let resolvedAlerts = 0;
 
-  // Create alerts for new violations
+  // Create alerts for new violations or sync changed deduction/reason on pending alerts
   for (const v of violations) {
     const existing = existingByKey.get(v.key);
+    const nextReason = sanitizeString(v.reason, 400);
+    const nextDeduction = roundMoney(v.deductionAmount);
     if (!existing) {
       const alertId = makeId('alert');
+      const cleanCardholderEmail = normalizeEmail(v.card.cardholderEmail);
       batch.set(doc(db, 'alerts', alertId), {
         ownerId: uid,
         month,
         transactionId: v.transaction.id,
         cardId: v.card.id,
         cardholderName: v.card.cardholderName,
+        ...(cleanCardholderEmail ? { cardholderEmail: cleanCardholderEmail } : {}),
         employeeId: v.card.employeeId,
         department: v.card.department,
         ruleId: v.rule.id,
@@ -737,18 +1211,30 @@ export async function runComplianceAudit(
         merchant: sanitizeString(v.transaction.merchant, 140),
         txAmount: roundMoney(v.transaction.amount),
         txDate: v.transaction.date,
-        reason: sanitizeString(v.reason, 400),
-        deductionAmount: roundMoney(v.deductionAmount),
+        reason: nextReason,
+        deductionAmount: nextDeduction,
         status: 'pending',
         resolutionNote: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       newAlerts++;
+    } else if (
+      existing.status === 'pending' &&
+      (Math.abs(existing.deductionAmount - nextDeduction) > 0.009 ||
+        existing.reason !== nextReason)
+    ) {
+      batch.update(doc(db, 'alerts', existing.id), {
+        deductionAmount: nextDeduction,
+        reason: nextReason,
+        status: existing.status,
+        resolutionNote: existing.resolutionNote || '',
+        updatedAt: serverTimestamp(),
+      });
     }
   }
 
-  // Delete pending alerts that are no longer violated (e.g., receipt uploaded or rule disabled)
+  // Delete pending alerts that are no longer violated (e.g., receipt uploaded or cash withdrawal reconciled)
   for (const a of monthExisting) {
     const k = `${a.transactionId}|${a.ruleId}`;
     if (!evaluatedKeys.has(k) && a.status === 'pending') {
@@ -757,7 +1243,7 @@ export async function runComplianceAudit(
     }
   }
 
-  // Update complianceStatus and violationCount on month transactions
+  // Update complianceStatus, violationCount, and cash reconciliation metadata on month transactions
   const violationsPerTx = new Map<string, number>();
   for (const v of violations) {
     violationsPerTx.set(v.transaction.id, (violationsPerTx.get(v.transaction.id) ?? 0) + 1);
@@ -767,10 +1253,25 @@ export async function runComplianceAudit(
   for (const tx of monthTx) {
     const count = violationsPerTx.get(tx.id) ?? 0;
     const status = count > 0 ? 'violation' : 'compliant';
-    if (tx.complianceStatus !== status || tx.violationCount !== count) {
+    const isWithdrawal = isCashWithdrawalTx(tx);
+    const recon = isWithdrawal ? computeCashReconciliation(tx, transactions) : null;
+
+    const statusChanged = tx.complianceStatus !== status || tx.violationCount !== count;
+    const reconChanged =
+      recon !== null &&
+      (Math.abs((tx.reconciledAmount ?? -1) - recon.accountedTotal) > 0.009 ||
+        tx.reconciliationStatus !== recon.status);
+
+    if (statusChanged || reconChanged) {
       batch.update(doc(db, 'transactions', tx.id), {
         complianceStatus: status,
         violationCount: count,
+        ...(recon
+          ? {
+              reconciledAmount: recon.accountedTotal,
+              reconciliationStatus: recon.status,
+            }
+          : {}),
         updatedAt: serverTimestamp(),
       });
     }

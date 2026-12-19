@@ -42,6 +42,8 @@ export type Severity = 'high' | 'medium' | 'low';
 export type ComplianceStatus = 'compliant' | 'violation' | 'warning' | 'pending';
 export type AlertStatus = 'pending' | 'approved' | 'deducted' | 'waived';
 export type ReportStatus = 'draft' | 'finalized';
+export type ReconciliationStatus = 'unreconciled' | 'partial' | 'reconciled';
+export type InvoiceStatus = 'pending' | 'verified' | 'rejected';
 
 export const MERCHANT_CATEGORIES: string[] = [
   'Software & SaaS',
@@ -156,6 +158,7 @@ export interface CorporateCard {
   id: string;
   ownerId: string;
   cardholderName: string;
+  cardholderEmail?: string;
   employeeId: string;
   department: Department;
   last4: string;
@@ -192,6 +195,7 @@ export interface CardTransaction {
   month: string;
   cardId: string;
   cardholderName: string;
+  cardholderEmail?: string;
   department: Department;
   merchant: string;
   category: string;
@@ -203,8 +207,51 @@ export interface CardTransaction {
   notes: string;
   complianceStatus: ComplianceStatus;
   violationCount: number;
+  isCashWithdrawal?: boolean;
+  parentTransactionId?: string;
+  cashReturnedAmount?: number;
+  reconciledAmount?: number;
+  reconciliationStatus?: ReconciliationStatus;
+  invoiceCount?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type InvoiceMatchStatus = 'unmatched' | 'matched';
+
+export interface InvoiceRecord {
+  id: string;
+  ownerId: string;
+  transactionId: string;
+  matchStatus?: InvoiceMatchStatus;
+  cardId: string;
+  cardholderName: string;
+  cardholderEmail?: string;
+  department: Department;
+  month: string;
+  vendor: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  amount: number;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  hasFile: boolean;
+  notes: string;
+  status: InvoiceStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface InvoiceFileRecord {
+  id: string;
+  ownerId: string;
+  cardholderEmail?: string;
+  invoiceId: string;
+  fileName: string;
+  mimeType: string;
+  dataUrl: string;
+  createdAt?: unknown;
 }
 
 export interface ComplianceAlert {
@@ -214,6 +261,7 @@ export interface ComplianceAlert {
   transactionId: string;
   cardId: string;
   cardholderName: string;
+  cardholderEmail?: string;
   employeeId: string;
   department: Department;
   ruleId: string;
@@ -340,6 +388,9 @@ export type AppView =
   | 'cards'
   | 'rules'
   | 'transactions'
+  | 'invoices'
   | 'deductions'
   | 'reports'
-  | 'settings';
+  | 'settings'
+  | 'my-tracker'
+  | 'my-summary';

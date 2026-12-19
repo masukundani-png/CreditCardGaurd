@@ -29,6 +29,7 @@ interface Props {
   onSaveCard: (input: {
     id?: string;
     cardholderName: string;
+    cardholderEmail?: string;
     employeeId: string;
     department: Department;
     last4: string;
@@ -65,6 +66,7 @@ export const CardsView: React.FC<Props> = ({
   const [editing, setEditing] = useState<CorporateCard | null>(null);
 
   const [formName, setFormName] = useState('');
+  const [formEmail, setFormEmail] = useState('');
   const [formEmpId, setFormEmpId] = useState('');
   const [formDept, setFormDept] = useState<Department>(departments[0] ?? 'Engineering');
   const [formLast4, setFormLast4] = useState('');
@@ -76,7 +78,7 @@ export const CardsView: React.FC<Props> = ({
   const monthSpendByCard = useMemo(() => {
     const map = new Map<string, number>();
     for (const tx of transactions) {
-      if (tx.month !== month) continue;
+      if (tx.month !== month || tx.parentTransactionId) continue;
       map.set(tx.cardId, roundMoney((map.get(tx.cardId) ?? 0) + tx.amount));
     }
     return map;
@@ -116,6 +118,7 @@ export const CardsView: React.FC<Props> = ({
   const openCreate = () => {
     setEditing(null);
     setFormName('');
+    setFormEmail('');
     setFormEmpId(`EMP-${7000 + cards.length + 1}`);
     setFormDept(departments[0] ?? 'Engineering');
     setFormLast4('');
@@ -129,6 +132,7 @@ export const CardsView: React.FC<Props> = ({
   const openEdit = (card: CorporateCard) => {
     setEditing(card);
     setFormName(card.cardholderName);
+    setFormEmail(card.cardholderEmail ?? '');
     setFormEmpId(card.employeeId);
     setFormDept(card.department);
     setFormLast4(card.last4);
@@ -142,8 +146,13 @@ export const CardsView: React.FC<Props> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanLast4 = formLast4.replace(/\D/g, '');
+    const cleanEmail = formEmail.trim().toLowerCase();
     if (!formName.trim()) {
       setFormError('Cardholder name is required.');
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setFormError('Enter a valid email address for cardholder portal access.');
       return;
     }
     if (!formEmpId.trim()) {
@@ -157,6 +166,7 @@ export const CardsView: React.FC<Props> = ({
     await onSaveCard({
       id: editing?.id,
       cardholderName: formName.trim(),
+      cardholderEmail: cleanEmail,
       employeeId: formEmpId.trim(),
       department: formDept,
       last4: cleanLast4,
@@ -286,7 +296,12 @@ export const CardsView: React.FC<Props> = ({
                     <tr key={card.id} className="hover:bg-white/[0.03] transition-colors">
                       <td className="py-3 px-5">
                         <div className="font-medium text-slate-100">{card.cardholderName}</div>
-                        <div className="text-xs font-mono text-slate-500">{card.employeeId}</div>
+                        <div className="text-xs font-mono text-slate-500">
+                          {card.employeeId}
+                          {card.cardholderEmail && (
+                            <span className="font-sans text-sky-400/80 ml-1.5">· {card.cardholderEmail}</span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-slate-300">{card.department}</td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
@@ -420,6 +435,18 @@ export const CardsView: React.FC<Props> = ({
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="Jane Doe"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Cardholder Email <span className="text-slate-500 font-normal">(for self-service uploads &amp; summary)</span>
+                </label>
+                <input
+                  type="email"
+                  value={formEmail}
+                  onChange={(e) => setFormEmail(e.target.value)}
+                  placeholder="employee@company.com"
                   className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                 />
               </div>

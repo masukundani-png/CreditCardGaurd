@@ -73,7 +73,7 @@ export const DeductionsView: React.FC<Props> = ({
     const cardMap = new Map(cards.map((c) => [c.id, c]));
     const spendByCard = new Map<string, number>();
     for (const tx of transactions) {
-      if (tx.month !== month) continue;
+      if (tx.month !== month || tx.parentTransactionId) continue;
       spendByCard.set(tx.cardId, roundMoney((spendByCard.get(tx.cardId) ?? 0) + tx.amount));
     }
 
