@@ -1,0 +1,6 @@
+{
+  "name": "CardGuard Ledger",
+  "description": "Corporate credit card compliance tracking, automated monthly rule enforcement, violation alerts, and payroll salary deduction reporting for multi-department teams.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

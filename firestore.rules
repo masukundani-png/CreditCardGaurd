@@ -1,0 +1,499 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'masukundani@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isMonth(val) {
+      return val is string
+        && val.size() == 7
+        && val.matches('^20[0-9]{2}-(0[1-9]|1[0-2])$');
+    }
+
+    function isDateStr(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isDept(val) {
+      return val in ['Engineering', 'Sales', 'Marketing', 'Operations', 'Executive', 'Finance'];
+    }
+
+    function isRuleDept(val) {
+      return val in ['All', 'Engineering', 'Sales', 'Marketing', 'Operations', 'Executive', 'Finance'];
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['email', 'displayName', 'companyName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'email', 'displayName', 'companyName', 'role', 'photoURL', 'seedInitialized',
+          'currency', 'currencyDecimals', 'receiptDeadlineDays', 'maxSalaryDeductionPct',
+          'payrollCutoffDay', 'autoAuditOnImport', 'preparedBy', 'createdAt', 'updatedAt'
+        ])
+        && isStr(data.email, 3, 254)
+        && isStr(data.displayName, 1, 120)
+        && isStr(data.companyName, 1, 120)
+        && data.role in ['admin', 'member']
+        && isOptStr(data, 'photoURL', 500)
+        && (!('seedInitialized' in data) || data.seedInitialized is bool)
+        && (!('currency' in data) || (data.currency is string && data.currency.size() == 3 && data.currency.matches('^[A-Z]{3}$')))
+        && (!('currencyDecimals' in data) || (data.currencyDecimals is number && data.currencyDecimals in [0, 2]))
+        && (!('receiptDeadlineDays' in data) || (data.receiptDeadlineDays is number && data.receiptDeadlineDays >= 1 && data.receiptDeadlineDays <= 60))
+        && (!('maxSalaryDeductionPct' in data) || (data.maxSalaryDeductionPct is number && data.maxSalaryDeductionPct >= 1 && data.maxSalaryDeductionPct <= 100))
+        && (!('payrollCutoffDay' in data) || (data.payrollCutoffDay is number && data.payrollCutoffDay >= 1 && data.payrollCutoffDay <= 31))
+        && (!('autoAuditOnImport' in data) || data.autoAuditOnImport is bool)
+        && isOptStr(data, 'preparedBy', 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCard(data) {
+      return data.keys().hasAll([
+          'ownerId', 'cardholderName', 'employeeId', 'department', 'last4',
+          'network', 'monthlyLimit', 'monthlySalary', 'status', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'cardholderName', 'employeeId', 'department', 'last4',
+          'network', 'monthlyLimit', 'monthlySalary', 'status', 'active',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isStr(data.cardholderName, 1, 100)
+        && isStr(data.employeeId, 1, 40)
+        && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isDept(data.department)
+        && isStr(data.last4, 4, 4)
+        && data.last4.matches('^[0-9]{4}$')
+        && data.network in ['Visa', 'Mastercard', 'Amex']
+        && data.monthlyLimit is number && data.monthlyLimit >= 0 && data.monthlyLimit <= 10000000
+        && data.monthlySalary is number && data.monthlySalary >= 0 && data.monthlySalary <= 10000000
+        && data.status in ['active', 'flagged', 'frozen']
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRule(data) {
+      return data.keys().hasAll([
+          'ownerId', 'month', 'name', 'department', 'type', 'threshold',
+          'restrictedCategories', 'penaltyMode', 'penaltyValue', 'severity',
+          'description', 'enabled', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'month', 'name', 'department', 'type', 'threshold',
+          'restrictedCategories', 'penaltyMode', 'penaltyValue', 'severity',
+          'description', 'enabled', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isMonth(data.month)
+        && isStr(data.name, 1, 120)
+        && isRuleDept(data.department)
+        && data.type in [
+          'single_tx_limit', 'monthly_limit', 'restricted_category',
+          'weekend_spend', 'missing_receipt', 'daily_velocity', 'split_transaction'
+        ]
+        && data.threshold is number && data.threshold >= 0 && data.threshold <= 10000000
+        && data.restrictedCategories is list
+        && data.restrictedCategories.size() <= 20
+        && (data.restrictedCategories.size() == 0 || (data.restrictedCategories[0] is string && data.restrictedCategories[0].size() <= 60))
+        && data.penaltyMode in ['full_amount', 'excess_over_limit', 'percentage', 'flat_fee']
+        && data.penaltyValue is number && data.penaltyValue >= 0 && data.penaltyValue <= 1000000
+        && data.severity in ['high', 'medium', 'low']
+        && isStr(data.description, 0, 400)
+        && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'month', 'cardId', 'cardholderName', 'department',
+          'merchant', 'category', 'amount', 'date', 'dayOfWeek', 'hasReceipt',
+          'receiptDueDate', 'notes', 'complianceStatus', 'violationCount',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'month', 'cardId', 'cardholderName', 'department',
+          'merchant', 'category', 'amount', 'date', 'dayOfWeek', 'hasReceipt',
+          'receiptDueDate', 'notes', 'complianceStatus', 'violationCount',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isMonth(data.month)
+        && isValidId(data.cardId)
+        && isStr(data.cardholderName, 1, 100)
+        && isDept(data.department)
+        && isStr(data.merchant, 1, 140)
+        && isStr(data.category, 1, 60)
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000
+        && isDateStr(data.date)
+        && data.dayOfWeek in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+        && data.hasReceipt is bool
+        && isStr(data.receiptDueDate, 0, 10)
+        && isStr(data.notes, 0, 300)
+        && data.complianceStatus in ['compliant', 'violation', 'warning', 'pending']
+        && data.violationCount is number && data.violationCount >= 0 && data.violationCount <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAlert(data) {
+      return data.keys().hasAll([
+          'ownerId', 'month', 'transactionId', 'cardId', 'cardholderName',
+          'employeeId', 'department', 'ruleId', 'ruleName', 'severity',
+          'merchant', 'txAmount', 'txDate', 'reason', 'deductionAmount',
+          'status', 'resolutionNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'month', 'transactionId', 'cardId', 'cardholderName',
+          'employeeId', 'department', 'ruleId', 'ruleName', 'severity',
+          'merchant', 'txAmount', 'txDate', 'reason', 'deductionAmount',
+          'status', 'resolutionNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isMonth(data.month)
+        && isValidId(data.transactionId)
+        && isValidId(data.cardId)
+        && isStr(data.cardholderName, 1, 100)
+        && isStr(data.employeeId, 1, 40)
+        && data.employeeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isDept(data.department)
+        && isValidId(data.ruleId)
+        && isStr(data.ruleName, 1, 120)
+        && data.severity in ['high', 'medium', 'low']
+        && isStr(data.merchant, 1, 140)
+        && data.txAmount is number && data.txAmount >= 0 && data.txAmount <= 10000000
+        && isDateStr(data.txDate)
+        && isStr(data.reason, 1, 400)
+        && data.deductionAmount is number && data.deductionAmount >= 0 && data.deductionAmount <= 10000000
+        && data.status in ['pending', 'approved', 'deducted', 'waived']
+        && isStr(data.resolutionNote, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'ownerId', 'month', 'title', 'totalCards', 'activeCards',
+          'totalSpend', 'totalTransactions', 'totalAlerts',
+          'uniqueEmployeesFlagged', 'totalDeductions', 'approvedDeductions',
+          'waivedDeductions', 'complianceRate', 'departmentSummary',
+          'employeeSummary', 'generatedBy', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'month', 'title', 'totalCards', 'activeCards',
+          'totalSpend', 'totalTransactions', 'totalAlerts',
+          'uniqueEmployeesFlagged', 'totalDeductions', 'approvedDeductions',
+          'waivedDeductions', 'complianceRate', 'departmentSummary',
+          'employeeSummary', 'generatedBy', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isMonth(data.month)
+        && isStr(data.title, 1, 160)
+        && data.totalCards is number && data.totalCards >= 0 && data.totalCards <= 1000
+        && data.activeCards is number && data.activeCards >= 0 && data.activeCards <= 1000
+        && data.totalSpend is number && data.totalSpend >= 0 && data.totalSpend <= 100000000
+        && data.totalTransactions is number && data.totalTransactions >= 0 && data.totalTransactions <= 100000
+        && data.totalAlerts is number && data.totalAlerts >= 0 && data.totalAlerts <= 100000
+        && data.uniqueEmployeesFlagged is number && data.uniqueEmployeesFlagged >= 0 && data.uniqueEmployeesFlagged <= 1000
+        && data.totalDeductions is number && data.totalDeductions >= 0 && data.totalDeductions <= 100000000
+        && data.approvedDeductions is number && data.approvedDeductions >= 0 && data.approvedDeductions <= 100000000
+        && data.waivedDeductions is number && data.waivedDeductions >= 0 && data.waivedDeductions <= 100000000
+        && data.complianceRate is number && data.complianceRate >= 0 && data.complianceRate <= 100
+        && data.departmentSummary is list && data.departmentSummary.size() <= 20
+        && (data.departmentSummary.size() == 0 || data.departmentSummary[0] is map)
+        && data.employeeSummary is list && data.employeeSummary.size() <= 50
+        && (data.employeeSummary.size() == 0 || data.employeeSummary[0] is map)
+        && isStr(data.generatedBy, 1, 120)
+        && data.status in ['draft', 'finalized']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Admins Registry (read-self only, immutable from client)
+    // ---------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && adminId == request.auth.uid;
+      allow list, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Users (PII isolated to owner or admin)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUser(incoming())
+        && incoming().email == request.auth.token.email
+        && (incoming().role == 'member' || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && (
+          isAdmin()
+          || (
+            userId == request.auth.uid
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'companyName', 'photoURL', 'seedInitialized',
+              'currency', 'currencyDecimals', 'receiptDeadlineDays', 'maxSalaryDeductionPct',
+              'payrollCutoffDay', 'autoAuditOnImport', 'preparedBy', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Corporate Credit Cards
+    // ---------------------------------------------------------
+    match /cards/{cardId} {
+      allow get: if isSignedIn() && isValidId(cardId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(cardId)
+        && isValidCard(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(cardId)
+        && isValidCard(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'cardholderName', 'employeeId', 'department', 'last4',
+                'network', 'monthlyLimit', 'monthlySalary', 'status', 'active', 'updatedAt'
+              ])
+            )
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(cardId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // Monthly Compliance Rules
+    // ---------------------------------------------------------
+    match /rules/{ruleId} {
+      allow get: if isSignedIn() && isValidId(ruleId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(ruleId)
+        && isValidRule(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(ruleId)
+        && isValidRule(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'month', 'name', 'department', 'type', 'threshold',
+              'restrictedCategories', 'penaltyMode', 'penaltyValue',
+              'severity', 'description', 'enabled', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(ruleId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // Card Transactions
+    // ---------------------------------------------------------
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/cards/$(incoming().cardId))
+        && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.ownerId == request.auth.uid;
+
+      allow update: if isVerified()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && incoming().cardId == existing().cardId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['complianceStatus', 'violationCount', 'hasReceipt', 'notes', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly([
+                'month', 'cardholderName', 'department', 'merchant', 'category',
+                'amount', 'date', 'dayOfWeek', 'hasReceipt', 'receiptDueDate',
+                'notes', 'complianceStatus', 'violationCount', 'updatedAt'
+              ])
+            )
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(txId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // Automated Compliance Alerts & Salary Deductions
+    // ---------------------------------------------------------
+    match /alerts/{alertId} {
+      allow get: if isSignedIn() && isValidId(alertId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(alertId)
+        && isValidAlert(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/cards/$(incoming().cardId))
+        && exists(/databases/$(database)/documents/transactions/$(incoming().transactionId))
+        && get(/databases/$(database)/documents/cards/$(incoming().cardId)).data.ownerId == request.auth.uid;
+
+      allow update: if isVerified()
+        && isValidId(alertId)
+        && isValidAlert(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'deducted'
+            && incoming().ownerId == existing().ownerId
+            && incoming().transactionId == existing().transactionId
+            && incoming().cardId == existing().cardId
+            && incoming().ruleId == existing().ruleId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['deductionAmount', 'status', 'resolutionNote', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(alertId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // Generated Monthly Compliance & Payroll Reports
+    // ---------------------------------------------------------
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && existing().status != 'finalized'
+            && incoming().ownerId == existing().ownerId
+            && incoming().month == existing().month
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'totalCards', 'activeCards', 'totalSpend', 'totalTransactions',
+              'totalAlerts', 'uniqueEmployeesFlagged', 'totalDeductions',
+              'approvedDeductions', 'waivedDeductions', 'complianceRate',
+              'departmentSummary', 'employeeSummary', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(reportId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

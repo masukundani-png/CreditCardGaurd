@@ -1,0 +1,584 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated finance administrator profile and workspace configuration",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Verified account email address"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Full display name"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Organization name"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"],
+          "description": "Workspace access role"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional avatar URL"
+        },
+        "seedInitialized": {
+          "type": "boolean",
+          "description": "Flag preventing repeated demo seeding"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 3,
+          "description": "ISO 4217 workspace currency code"
+        },
+        "currencyDecimals": {
+          "type": "number",
+          "description": "Decimal precision for currency display (0 or 2)"
+        },
+        "receiptDeadlineDays": {
+          "type": "number",
+          "description": "Days allowed to submit itemized receipt after a charge"
+        },
+        "maxSalaryDeductionPct": {
+          "type": "number",
+          "description": "Optional cap for monthly salary deductions as percentage of base salary"
+        },
+        "payrollCutoffDay": {
+          "type": "number",
+          "description": "Day of the month when payroll deductions close"
+        },
+        "autoAuditOnImport": {
+          "type": "boolean",
+          "description": "Automatically evaluate compliance rules after importing statements"
+        },
+        "preparedBy": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Default finance preparer name printed on reports"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp"
+        }
+      },
+      "required": ["email", "displayName", "companyName", "role", "createdAt", "updatedAt"]
+    },
+    "CorporateCard": {
+      "title": "CorporateCard",
+      "description": "One of the company corporate credit cards assigned to an employee",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cardholderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "employeeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "department": {
+          "type": "string",
+          "enum": ["Engineering", "Sales", "Marketing", "Operations", "Executive", "Finance"]
+        },
+        "last4": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "network": {
+          "type": "string",
+          "enum": ["Visa", "Mastercard", "Amex"]
+        },
+        "monthlyLimit": {
+          "type": "number",
+          "description": "Card spending limit per month in USD"
+        },
+        "monthlySalary": {
+          "type": "number",
+          "description": "Employee base monthly salary in USD for deduction context"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "flagged", "frozen"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "cardholderName",
+        "employeeId",
+        "department",
+        "last4",
+        "network",
+        "monthlyLimit",
+        "monthlySalary",
+        "status",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ComplianceRule": {
+      "title": "ComplianceRule",
+      "description": "Department-scoped monthly credit card compliance rule and salary penalty formula",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "department": {
+          "type": "string",
+          "enum": ["All", "Engineering", "Sales", "Marketing", "Operations", "Executive", "Finance"]
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "single_tx_limit",
+            "monthly_limit",
+            "restricted_category",
+            "weekend_spend",
+            "missing_receipt",
+            "daily_velocity",
+            "split_transaction"
+          ]
+        },
+        "threshold": {
+          "type": "number"
+        },
+        "restrictedCategories": {
+          "type": "array",
+          "description": "Up to 20 restricted merchant categories"
+        },
+        "penaltyMode": {
+          "type": "string",
+          "enum": ["full_amount", "excess_over_limit", "percentage", "flat_fee"]
+        },
+        "penaltyValue": {
+          "type": "number"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["high", "medium", "low"]
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "month",
+        "name",
+        "department",
+        "type",
+        "threshold",
+        "restrictedCategories",
+        "penaltyMode",
+        "penaltyValue",
+        "severity",
+        "description",
+        "enabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CardTransaction": {
+      "title": "CardTransaction",
+      "description": "Logged or imported corporate credit card transaction",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "cardId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cardholderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "department": {
+          "type": "string",
+          "enum": ["Engineering", "Sales", "Marketing", "Operations", "Executive", "Finance"]
+        },
+        "merchant": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "amount": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "dayOfWeek": {
+          "type": "string",
+          "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        },
+        "hasReceipt": {
+          "type": "boolean"
+        },
+        "receiptDueDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "complianceStatus": {
+          "type": "string",
+          "enum": ["compliant", "violation", "warning", "pending"]
+        },
+        "violationCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "month",
+        "cardId",
+        "cardholderName",
+        "department",
+        "merchant",
+        "category",
+        "amount",
+        "date",
+        "dayOfWeek",
+        "hasReceipt",
+        "receiptDueDate",
+        "notes",
+        "complianceStatus",
+        "violationCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ComplianceAlert": {
+      "title": "ComplianceAlert",
+      "description": "Automated rule breach alert and corresponding employee salary deduction item",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "transactionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cardId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cardholderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "employeeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "department": {
+          "type": "string",
+          "enum": ["Engineering", "Sales", "Marketing", "Operations", "Executive", "Finance"]
+        },
+        "ruleId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ruleName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["high", "medium", "low"]
+        },
+        "merchant": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "txAmount": {
+          "type": "number"
+        },
+        "txDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "deductionAmount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "deducted", "waived"]
+        },
+        "resolutionNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "month",
+        "transactionId",
+        "cardId",
+        "cardholderName",
+        "employeeId",
+        "department",
+        "ruleId",
+        "ruleName",
+        "severity",
+        "merchant",
+        "txAmount",
+        "txDate",
+        "reason",
+        "deductionAmount",
+        "status",
+        "resolutionNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthlyReport": {
+      "title": "MonthlyReport",
+      "description": "Snapshotted monthly compliance and payroll deduction report",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "totalCards": {
+          "type": "number"
+        },
+        "activeCards": {
+          "type": "number"
+        },
+        "totalSpend": {
+          "type": "number"
+        },
+        "totalTransactions": {
+          "type": "number"
+        },
+        "totalAlerts": {
+          "type": "number"
+        },
+        "uniqueEmployeesFlagged": {
+          "type": "number"
+        },
+        "totalDeductions": {
+          "type": "number"
+        },
+        "approvedDeductions": {
+          "type": "number"
+        },
+        "waivedDeductions": {
+          "type": "number"
+        },
+        "complianceRate": {
+          "type": "number"
+        },
+        "departmentSummary": {
+          "type": "array"
+        },
+        "employeeSummary": {
+          "type": "array"
+        },
+        "generatedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "finalized"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "month",
+        "title",
+        "totalCards",
+        "activeCards",
+        "totalSpend",
+        "totalTransactions",
+        "totalAlerts",
+        "uniqueEmployeesFlagged",
+        "totalDeductions",
+        "approvedDeductions",
+        "waivedDeductions",
+        "complianceRate",
+        "departmentSummary",
+        "employeeSummary",
+        "generatedBy",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and workspace preferences"
+    },
+    "/cards/{cardId}": {
+      "schema": { "$ref": "#/entities/CorporateCard" },
+      "description": "Company corporate credit cards with assigned cardholders and limits"
+    },
+    "/rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/ComplianceRule" },
+      "description": "Monthly department-scoped card compliance rules and penalty formulas"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CardTransaction" },
+      "description": "Corporate card transactions evaluated against monthly rules"
+    },
+    "/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ComplianceAlert" },
+      "description": "Automated compliance violation alerts and salary deduction items"
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/MonthlyReport" },
+      "description": "Generated monthly compliance reports and payroll deduction summaries"
+    }
+  }
+}

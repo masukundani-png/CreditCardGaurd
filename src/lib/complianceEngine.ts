@@ -1,0 +1,446 @@
+import {
+  CardTransaction,
+  ComplianceAlert,
+  ComplianceRule,
+  CorporateCard,
+  DayOfWeek,
+  DEPARTMENTS,
+  DepartmentReportRow,
+  EmployeeReportRow,
+  MonthlyReport,
+} from '../types';
+
+export interface EvaluatedViolation {
+  key: string;
+  transaction: CardTransaction;
+  card: CorporateCard;
+  rule: ComplianceRule;
+  reason: string;
+  deductionAmount: number;
+}
+
+let activeCurrencyCode = 'USD';
+let activeCurrencyDecimals: 0 | 2 = 2;
+
+export function configureCurrency(code: string, decimals: 0 | 2 = 2): void {
+  activeCurrencyCode = /^[A-Z]{3}$/.test(code) ? code : 'USD';
+  activeCurrencyDecimals = decimals === 0 ? 0 : 2;
+}
+
+export function getCurrencyCode(): string {
+  return activeCurrencyCode;
+}
+
+export function roundMoney(value: number): number {
+  return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
+}
+
+export function formatCurrency(amount: number, overrideCode?: string, overrideDecimals?: 0 | 2): string {
+  const code = overrideCode ?? activeCurrencyCode;
+  const decimals = overrideDecimals ?? activeCurrencyDecimals;
+  const safeVal = Number.isFinite(amount) ? amount : 0;
+  try {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }).format(safeVal);
+  } catch {
+    return `${code} ${safeVal.toLocaleString('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })}`;
+  }
+}
+
+export function formatMonthLabel(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  if (!y || !m) return month;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(y, m - 1, 1));
+}
+
+export function getPreviousMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getNextMonth(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(y, m, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getDayOfWeek(dateStr: string): DayOfWeek {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const idx = new Date(y, m - 1, d).getDay();
+  const names: DayOfWeek[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return names[idx] ?? 'Mon';
+}
+
+export function addDays(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const next = new Date(y, m - 1, d + days);
+  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+}
+
+export function calculateDeduction(
+  rule: ComplianceRule,
+  txAmount: number,
+  excessAmount: number
+): number {
+  switch (rule.penaltyMode) {
+    case 'full_amount':
+      return roundMoney(Math.max(0, txAmount));
+    case 'excess_over_limit':
+      return roundMoney(Math.max(0, excessAmount));
+    case 'percentage':
+      return roundMoney(Math.max(0, txAmount * (rule.penaltyValue / 100)));
+    case 'flat_fee':
+      return roundMoney(Math.max(0, rule.penaltyValue));
+    default:
+      return roundMoney(Math.max(0, txAmount));
+  }
+}
+
+export function describeRuleFormula(rule: ComplianceRule): string {
+  switch (rule.penaltyMode) {
+    case 'full_amount':
+      return 'Deduct 100% of transaction';
+    case 'excess_over_limit':
+      return 'Deduct excess over threshold';
+    case 'percentage':
+      return `Deduct ${rule.penaltyValue}% of transaction`;
+    case 'flat_fee':
+      return `Flat deduction ${formatCurrency(rule.penaltyValue)}`;
+    default:
+      return 'Deduct violation amount';
+  }
+}
+
+export function describeRuleCondition(rule: ComplianceRule): string {
+  switch (rule.type) {
+    case 'single_tx_limit':
+      return `Single charge > ${formatCurrency(rule.threshold)}`;
+    case 'monthly_limit':
+      return `Monthly spend > ${rule.threshold > 0 ? formatCurrency(rule.threshold) : 'card limit'}`;
+    case 'restricted_category':
+      return `Categories: ${rule.restrictedCategories.length > 0 ? rule.restrictedCategories.join(', ') : 'None'}`;
+    case 'weekend_spend':
+      return `Weekend charge (Sat/Sun)${rule.threshold > 0 ? ` > ${formatCurrency(rule.threshold)}` : ''}`;
+    case 'missing_receipt':
+      return `No receipt for charge >= ${formatCurrency(rule.threshold)}`;
+    case 'daily_velocity':
+      return `More than ${rule.threshold} charges in 1 day`;
+    case 'split_transaction':
+      return `2+ same-merchant charges on same day totaling > ${formatCurrency(rule.threshold)}`;
+    default:
+      return 'Policy check';
+  }
+}
+
+export function evaluateCompliance(
+  month: string,
+  cards: CorporateCard[],
+  rules: ComplianceRule[],
+  transactions: CardTransaction[]
+): EvaluatedViolation[] {
+  const activeRules = rules.filter((r) => r.month === month && r.enabled);
+  const monthTx = transactions
+    .filter((t) => t.month === month)
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const cardMap = new Map<string, CorporateCard>(cards.map((c) => [c.id, c]));
+  const violations: EvaluatedViolation[] = [];
+
+  // Track cumulative monthly spend per card for monthly_limit rule
+  const cardRunningSpend = new Map<string, number>();
+
+  // Precompute daily count per card+date for daily_velocity
+  const dailyCounts = new Map<string, number>();
+  // Precompute same merchant same day sums for split_transaction
+  const merchantDayTotals = new Map<string, { count: number; total: number }>();
+
+  for (const tx of monthTx) {
+    const dayKey = `${tx.cardId}|${tx.date}`;
+    dailyCounts.set(dayKey, (dailyCounts.get(dayKey) ?? 0) + 1);
+
+    const merchKey = `${tx.cardId}|${tx.date}|${tx.merchant.toLowerCase().trim()}`;
+    const existing = merchantDayTotals.get(merchKey) ?? { count: 0, total: 0 };
+    merchantDayTotals.set(merchKey, {
+      count: existing.count + 1,
+      total: existing.total + tx.amount,
+    });
+  }
+
+  for (const tx of monthTx) {
+    const card = cardMap.get(tx.cardId);
+    if (!card) continue;
+
+    const prevSpend = cardRunningSpend.get(tx.cardId) ?? 0;
+    const nextSpend = prevSpend + tx.amount;
+    cardRunningSpend.set(tx.cardId, nextSpend);
+
+    for (const rule of activeRules) {
+      if (rule.department !== 'All' && rule.department !== card.department) {
+        continue;
+      }
+
+      const key = `${tx.id}|${rule.id}`;
+
+      if (rule.type === 'single_tx_limit') {
+        if (tx.amount > rule.threshold) {
+          const excess = tx.amount - rule.threshold;
+          violations.push({
+            key,
+            transaction: tx,
+            card,
+            rule,
+            reason: `Single charge of ${formatCurrency(tx.amount)} exceeded the ${formatCurrency(rule.threshold)} cap for ${rule.department === 'All' ? 'all departments' : rule.department}.`,
+            deductionAmount: calculateDeduction(rule, tx.amount, excess),
+          });
+        }
+      } else if (rule.type === 'monthly_limit') {
+        const cap = rule.threshold > 0 ? rule.threshold : card.monthlyLimit;
+        if (nextSpend > cap) {
+          const excessThisTx = prevSpend >= cap ? tx.amount : nextSpend - cap;
+          violations.push({
+            key,
+            transaction: tx,
+            card,
+            rule,
+            reason: `Cumulative monthly spend reached ${formatCurrency(nextSpend)}, exceeding the ${formatCurrency(cap)} monthly limit.`,
+            deductionAmount: calculateDeduction(rule, tx.amount, excessThisTx),
+          });
+        }
+      } else if (rule.type === 'restricted_category') {
+        const normalizedCat = tx.category.toLowerCase().trim();
+        const isRestricted = rule.restrictedCategories.some(
+          (rc) => rc.toLowerCase().trim() === normalizedCat
+        );
+        if (isRestricted) {
+          violations.push({
+            key,
+            transaction: tx,
+            card,
+            rule,
+            reason: `Restricted merchant category "${tx.category}" charged at ${tx.merchant}.`,
+            deductionAmount: calculateDeduction(rule, tx.amount, tx.amount),
+          });
+        }
+      } else if (rule.type === 'weekend_spend') {
+        const isWeekend = tx.dayOfWeek === 'Sat' || tx.dayOfWeek === 'Sun';
+        if (isWeekend && tx.amount > rule.threshold) {
+          violations.push({
+            key,
+            transaction: tx,
+            card,
+            rule,
+            reason: `Weekend spending (${tx.dayOfWeek}, ${tx.date}) of ${formatCurrency(tx.amount)} triggered policy review.`,
+            deductionAmount: calculateDeduction(
+              rule,
+              tx.amount,
+              tx.amount - rule.threshold
+            ),
+          });
+        }
+      } else if (rule.type === 'missing_receipt') {
+        if (!tx.hasReceipt && tx.amount >= rule.threshold) {
+          violations.push({
+            key,
+            transaction: tx,
+            card,
+            rule,
+            reason: `Missing itemized receipt for ${formatCurrency(tx.amount)} charge (required for >= ${formatCurrency(rule.threshold)}).`,
+            deductionAmount: calculateDeduction(
+              rule,
+              tx.amount,
+              tx.amount - rule.threshold
+            ),
+          });
+        }
+      } else if (rule.type === 'daily_velocity') {
+        const dayKey = `${tx.cardId}|${tx.date}`;
+        const count = dailyCounts.get(dayKey) ?? 0;
+        if (count > rule.threshold) {
+          violations.push({
+            key,
+            transaction: tx,
+            card,
+            rule,
+            reason: `${count} charges logged on ${tx.date}, exceeding the ${rule.threshold} daily velocity threshold.`,
+            deductionAmount: calculateDeduction(rule, tx.amount, tx.amount),
+          });
+        }
+      } else if (rule.type === 'split_transaction') {
+        const merchKey = `${tx.cardId}|${tx.date}|${tx.merchant.toLowerCase().trim()}`;
+        const agg = merchantDayTotals.get(merchKey);
+        if (agg && agg.count >= 2 && agg.total > rule.threshold) {
+          violations.push({
+            key,
+            transaction: tx,
+            card,
+            rule,
+            reason: `${agg.count} split charges at ${tx.merchant} on ${tx.date} totaled ${formatCurrency(agg.total)} (above ${formatCurrency(rule.threshold)}).`,
+            deductionAmount: calculateDeduction(
+              rule,
+              tx.amount,
+              (agg.total - rule.threshold) / agg.count
+            ),
+          });
+        }
+      }
+    }
+  }
+
+  return violations;
+}
+
+export function buildMonthlyReportSnapshot(
+  ownerId: string,
+  month: string,
+  generatedBy: string,
+  cards: CorporateCard[],
+  transactions: CardTransaction[],
+  alerts: ComplianceAlert[]
+): Omit<MonthlyReport, 'id' | 'createdAt' | 'updatedAt'> {
+  const monthTx = transactions.filter((t) => t.month === month);
+  const monthAlerts = alerts.filter((a) => a.month === month);
+
+  const totalSpend = roundMoney(monthTx.reduce((sum, t) => sum + t.amount, 0));
+  const violatedTxIds = new Set(monthAlerts.map((a) => a.transactionId));
+  const complianceRate =
+    monthTx.length === 0
+      ? 100
+      : roundMoney(((monthTx.length - violatedTxIds.size) / monthTx.length) * 100);
+
+  const totalDeductions = roundMoney(
+    monthAlerts
+      .filter((a) => a.status !== 'waived')
+      .reduce((sum, a) => sum + a.deductionAmount, 0)
+  );
+  const approvedDeductions = roundMoney(
+    monthAlerts
+      .filter((a) => a.status === 'approved' || a.status === 'deducted')
+      .reduce((sum, a) => sum + a.deductionAmount, 0)
+  );
+  const waivedDeductions = roundMoney(
+    monthAlerts
+      .filter((a) => a.status === 'waived')
+      .reduce((sum, a) => sum + a.deductionAmount, 0)
+  );
+
+  const uniqueEmployeesFlagged = new Set(
+    monthAlerts.filter((a) => a.status !== 'waived').map((a) => a.cardId)
+  ).size;
+
+  const departmentSummary: DepartmentReportRow[] = DEPARTMENTS.map((dept) => {
+    const deptCards = cards.filter((c) => c.department === dept);
+    const deptTx = monthTx.filter((t) => t.department === dept);
+    const deptAlerts = monthAlerts.filter((a) => a.department === dept);
+    const deptViolatedTx = new Set(deptAlerts.map((a) => a.transactionId));
+    return {
+      department: dept,
+      cardCount: deptCards.length,
+      totalSpend: roundMoney(deptTx.reduce((s, t) => s + t.amount, 0)),
+      txCount: deptTx.length,
+      alertCount: deptAlerts.length,
+      totalDeduction: roundMoney(
+        deptAlerts
+          .filter((a) => a.status !== 'waived')
+          .reduce((s, a) => s + a.deductionAmount, 0)
+      ),
+      complianceRate:
+        deptTx.length === 0
+          ? 100
+          : roundMoney(((deptTx.length - deptViolatedTx.size) / deptTx.length) * 100),
+    };
+  });
+
+  const employeeSummary: EmployeeReportRow[] = cards
+    .map((card) => {
+      const cardTx = monthTx.filter((t) => t.cardId === card.id);
+      const cardAlerts = monthAlerts.filter((a) => a.cardId === card.id);
+      const pendingAmount = roundMoney(
+        cardAlerts.filter((a) => a.status === 'pending').reduce((s, a) => s + a.deductionAmount, 0)
+      );
+      const approvedAmount = roundMoney(
+        cardAlerts.filter((a) => a.status === 'approved').reduce((s, a) => s + a.deductionAmount, 0)
+      );
+      const deductedAmount = roundMoney(
+        cardAlerts.filter((a) => a.status === 'deducted').reduce((s, a) => s + a.deductionAmount, 0)
+      );
+      const waivedAmount = roundMoney(
+        cardAlerts.filter((a) => a.status === 'waived').reduce((s, a) => s + a.deductionAmount, 0)
+      );
+      const totalDeduction = roundMoney(pendingAmount + approvedAmount + deductedAmount);
+      const salaryImpactPct =
+        card.monthlySalary > 0
+          ? roundMoney((totalDeduction / card.monthlySalary) * 100)
+          : 0;
+
+      return {
+        cardId: card.id,
+        cardholderName: card.cardholderName,
+        employeeId: card.employeeId,
+        department: card.department,
+        last4: card.last4,
+        monthlySalary: card.monthlySalary,
+        totalSpend: roundMoney(cardTx.reduce((s, t) => s + t.amount, 0)),
+        violationCount: cardAlerts.filter((a) => a.status !== 'waived').length,
+        totalDeduction,
+        salaryImpactPct,
+        pendingAmount,
+        approvedAmount,
+        deductedAmount,
+        waivedAmount,
+      };
+    })
+    .filter((row) => row.totalSpend > 0 || row.violationCount > 0 || row.waivedAmount > 0)
+    .sort((a, b) => b.totalDeduction - a.totalDeduction);
+
+  return {
+    ownerId,
+    month,
+    title: `${formatMonthLabel(month)} Compliance & Salary Deduction Report`,
+    totalCards: cards.length,
+    activeCards: cards.filter((c) => c.active && c.status !== 'frozen').length,
+    totalSpend,
+    totalTransactions: monthTx.length,
+    totalAlerts: monthAlerts.length,
+    uniqueEmployeesFlagged,
+    totalDeductions,
+    approvedDeductions,
+    waivedDeductions,
+    complianceRate,
+    departmentSummary,
+    employeeSummary,
+    generatedBy: generatedBy.slice(0, 120),
+    status: 'draft',
+  };
+}
+
+export function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]): void {
+  const escapeCell = (val: string | number): string => {
+    const str = String(val ?? '');
+    if (/[",\n]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const csv = [headers.map(escapeCell).join(','), ...rows.map((r) => r.map(escapeCell).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
