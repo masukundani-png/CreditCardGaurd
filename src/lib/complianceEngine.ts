@@ -1,4 +1,7 @@
 import {
+  AnnualEmployeeReportRow,
+  AnnualReportData,
+  AnnualReportMonthRow,
   CardTransaction,
   ComplianceAlert,
   ComplianceRule,
@@ -307,7 +310,8 @@ export function buildMonthlyReportSnapshot(
   generatedBy: string,
   cards: CorporateCard[],
   transactions: CardTransaction[],
-  alerts: ComplianceAlert[]
+  alerts: ComplianceAlert[],
+  departments: string[] = DEPARTMENTS
 ): Omit<MonthlyReport, 'id' | 'createdAt' | 'updatedAt'> {
   const monthTx = transactions.filter((t) => t.month === month);
   const monthAlerts = alerts.filter((a) => a.month === month);
@@ -339,7 +343,10 @@ export function buildMonthlyReportSnapshot(
     monthAlerts.filter((a) => a.status !== 'waived').map((a) => a.cardId)
   ).size;
 
-  const departmentSummary: DepartmentReportRow[] = DEPARTMENTS.map((dept) => {
+  const departmentNames = Array.from(
+    new Set([...departments, ...cards.map((c) => c.department), ...monthTx.map((t) => t.department)])
+  );
+  const departmentSummary: DepartmentReportRow[] = departmentNames.map((dept) => {
     const deptCards = cards.filter((c) => c.department === dept);
     const deptTx = monthTx.filter((t) => t.department === dept);
     const deptAlerts = monthAlerts.filter((a) => a.department === dept);
@@ -422,6 +429,198 @@ export function buildMonthlyReportSnapshot(
     employeeSummary,
     generatedBy: generatedBy.slice(0, 120),
     status: 'draft',
+  };
+}
+
+export function getFiscalYearStartForMonth(monthStr: string, startMonth: number): number {
+  const [y, m] = monthStr.split('-').map(Number);
+  const safeStart = Math.min(12, Math.max(1, Math.round(startMonth || 1)));
+  if (!y || !m) return new Date().getFullYear();
+  return m >= safeStart ? y : y - 1;
+}
+
+export function getFiscalYearMonths(startYear: number, startMonth: number): string[] {
+  const safeStart = Math.min(12, Math.max(1, Math.round(startMonth || 1)));
+  const months: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(startYear, safeStart - 1 + i, 1);
+    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  return months;
+}
+
+export function formatFiscalYearSpan(startYear: number, startMonth: number): string {
+  const months = getFiscalYearMonths(startYear, startMonth);
+  const fmt = (monthStr: string) => {
+    const [y, m] = monthStr.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(
+      new Date(y, m - 1, 1)
+    );
+  };
+  return `${fmt(months[0])} – ${fmt(months[11])}`;
+}
+
+export function formatFiscalYearLabel(startYear: number, startMonth: number): string {
+  const safeStart = Math.min(12, Math.max(1, Math.round(startMonth || 1)));
+  if (safeStart === 1) {
+    return `FY ${startYear}`;
+  }
+  const endYearShort = String(startYear + 1).slice(-2);
+  return `FY ${startYear}/${endYearShort}`;
+}
+
+export function buildAnnualReportSnapshot(
+  startYear: number,
+  startMonth: number,
+  generatedBy: string,
+  cards: CorporateCard[],
+  transactions: CardTransaction[],
+  alerts: ComplianceAlert[],
+  departments: string[] = DEPARTMENTS
+): AnnualReportData {
+  const safeStart = Math.min(12, Math.max(1, Math.round(startMonth || 1)));
+  const months = getFiscalYearMonths(startYear, safeStart);
+  const monthSet = new Set(months);
+
+  const yearTx = transactions.filter((t) => monthSet.has(t.month));
+  const yearAlerts = alerts.filter((a) => monthSet.has(a.month));
+
+  const totalSpend = roundMoney(yearTx.reduce((sum, t) => sum + t.amount, 0));
+  const violatedTxIds = new Set(yearAlerts.map((a) => a.transactionId));
+  const complianceRate =
+    yearTx.length === 0
+      ? 100
+      : roundMoney(((yearTx.length - violatedTxIds.size) / yearTx.length) * 100);
+
+  const pendingDeductions = roundMoney(
+    yearAlerts.filter((a) => a.status === 'pending').reduce((sum, a) => sum + a.deductionAmount, 0)
+  );
+  const approvedDeductions = roundMoney(
+    yearAlerts.filter((a) => a.status === 'approved').reduce((sum, a) => sum + a.deductionAmount, 0)
+  );
+  const deductedAmount = roundMoney(
+    yearAlerts.filter((a) => a.status === 'deducted').reduce((sum, a) => sum + a.deductionAmount, 0)
+  );
+  const waivedDeductions = roundMoney(
+    yearAlerts.filter((a) => a.status === 'waived').reduce((sum, a) => sum + a.deductionAmount, 0)
+  );
+  const totalDeductions = roundMoney(pendingDeductions + approvedDeductions + deductedAmount);
+
+  const uniqueEmployeesFlagged = new Set(
+    yearAlerts.filter((a) => a.status !== 'waived').map((a) => a.cardId)
+  ).size;
+
+  const monthlySummary: AnnualReportMonthRow[] = months.map((m) => {
+    const mTx = yearTx.filter((t) => t.month === m);
+    const mAlerts = yearAlerts.filter((a) => a.month === m);
+    const mViolated = new Set(mAlerts.map((a) => a.transactionId));
+    return {
+      month: m,
+      label: formatMonthLabel(m),
+      totalSpend: roundMoney(mTx.reduce((s, t) => s + t.amount, 0)),
+      txCount: mTx.length,
+      alertCount: mAlerts.length,
+      totalDeductions: roundMoney(
+        mAlerts.filter((a) => a.status !== 'waived').reduce((s, a) => s + a.deductionAmount, 0)
+      ),
+      complianceRate:
+        mTx.length === 0 ? 100 : roundMoney(((mTx.length - mViolated.size) / mTx.length) * 100),
+    };
+  });
+
+  const annualDeptNames = Array.from(
+    new Set([...departments, ...cards.map((c) => c.department), ...yearTx.map((t) => t.department)])
+  );
+  const departmentSummary: DepartmentReportRow[] = annualDeptNames.map((dept) => {
+    const deptCards = cards.filter((c) => c.department === dept);
+    const deptTx = yearTx.filter((t) => t.department === dept);
+    const deptAlerts = yearAlerts.filter((a) => a.department === dept);
+    const deptViolatedTx = new Set(deptAlerts.map((a) => a.transactionId));
+    return {
+      department: dept,
+      cardCount: deptCards.length,
+      totalSpend: roundMoney(deptTx.reduce((s, t) => s + t.amount, 0)),
+      txCount: deptTx.length,
+      alertCount: deptAlerts.length,
+      totalDeduction: roundMoney(
+        deptAlerts.filter((a) => a.status !== 'waived').reduce((s, a) => s + a.deductionAmount, 0)
+      ),
+      complianceRate:
+        deptTx.length === 0
+          ? 100
+          : roundMoney(((deptTx.length - deptViolatedTx.size) / deptTx.length) * 100),
+    };
+  });
+
+  const employeeSummary: AnnualEmployeeReportRow[] = cards
+    .map((card) => {
+      const cardTx = yearTx.filter((t) => t.cardId === card.id);
+      const cardAlerts = yearAlerts.filter((a) => a.cardId === card.id);
+      const empPending = roundMoney(
+        cardAlerts.filter((a) => a.status === 'pending').reduce((s, a) => s + a.deductionAmount, 0)
+      );
+      const empApproved = roundMoney(
+        cardAlerts.filter((a) => a.status === 'approved').reduce((s, a) => s + a.deductionAmount, 0)
+      );
+      const empDeducted = roundMoney(
+        cardAlerts.filter((a) => a.status === 'deducted').reduce((s, a) => s + a.deductionAmount, 0)
+      );
+      const empWaived = roundMoney(
+        cardAlerts.filter((a) => a.status === 'waived').reduce((s, a) => s + a.deductionAmount, 0)
+      );
+      const empTotalDeduction = roundMoney(empPending + empApproved + empDeducted);
+      const annualSalary = roundMoney(card.monthlySalary * 12);
+      const salaryImpactPct =
+        annualSalary > 0 ? roundMoney((empTotalDeduction / annualSalary) * 100) : 0;
+
+      return {
+        cardId: card.id,
+        cardholderName: card.cardholderName,
+        employeeId: card.employeeId,
+        department: card.department,
+        last4: card.last4,
+        monthlySalary: card.monthlySalary,
+        annualSalary,
+        totalSpend: roundMoney(cardTx.reduce((s, t) => s + t.amount, 0)),
+        violationCount: cardAlerts.filter((a) => a.status !== 'waived').length,
+        totalDeduction: empTotalDeduction,
+        salaryImpactPct,
+        pendingAmount: empPending,
+        approvedAmount: empApproved,
+        deductedAmount: empDeducted,
+        waivedAmount: empWaived,
+      };
+    })
+    .filter((row) => row.totalSpend > 0 || row.violationCount > 0 || row.waivedAmount > 0)
+    .sort((a, b) => b.totalDeduction - a.totalDeduction);
+
+  const label = formatFiscalYearLabel(startYear, safeStart);
+  const span = formatFiscalYearSpan(startYear, safeStart);
+
+  return {
+    startYear,
+    startMonth: safeStart,
+    label,
+    title: `${label} Annual Compliance & Salary Deduction Report`,
+    startMonthStr: months[0],
+    endMonthStr: months[11],
+    months,
+    totalCards: cards.length,
+    activeCards: cards.filter((c) => c.active && c.status !== 'frozen').length,
+    totalSpend,
+    totalTransactions: yearTx.length,
+    totalAlerts: yearAlerts.length,
+    uniqueEmployeesFlagged,
+    totalDeductions,
+    pendingDeductions,
+    approvedDeductions,
+    deductedAmount,
+    waivedDeductions,
+    complianceRate,
+    monthlySummary,
+    departmentSummary,
+    employeeSummary,
+    generatedBy: `${generatedBy.slice(0, 120)} · ${span}`,
   };
 }
 

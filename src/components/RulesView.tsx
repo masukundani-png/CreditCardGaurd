@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import {
   ComplianceRule,
-  DEPARTMENTS,
   MERCHANT_CATEGORIES,
   PenaltyMode,
   RuleDepartment,
@@ -26,6 +25,7 @@ import {
 
 interface Props {
   month: string;
+  departments: string[];
   rules: ComplianceRule[];
   allRules: ComplianceRule[];
   onSaveRule: (
@@ -53,11 +53,12 @@ const PENALTY_LABELS: Record<PenaltyMode, string> = {
   full_amount: '100% of transaction',
   excess_over_limit: 'Excess over threshold',
   percentage: 'Custom percentage (%)',
-  flat_fee: 'Flat fee ($)',
+  flat_fee: 'Flat fee',
 };
 
 export const RulesView: React.FC<Props> = ({
   month,
+  departments,
   rules,
   allRules,
   onSaveRule,
@@ -162,10 +163,10 @@ export const RulesView: React.FC<Props> = ({
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="font-display text-base font-semibold text-slate-100">
             Compliance Rules for {formatMonthLabel(month)}
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-400 mt-0.5">
             Set monthly spending limits, restricted categories, and automatic salary deduction formulas.
           </p>
         </div>
@@ -175,7 +176,7 @@ export const RulesView: React.FC<Props> = ({
             <button
               onClick={onCopyFromPrevMonth}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <Copy className="w-3.5 h-3.5" />
               Copy from {formatMonthLabel(prevMonth).split(' ')[0]} ({prevMonthRulesCount})
@@ -184,7 +185,7 @@ export const RulesView: React.FC<Props> = ({
           <button
             onClick={onRunAudit}
             disabled={busy || rules.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
             Apply &amp; Audit Month
@@ -192,7 +193,7 @@ export const RulesView: React.FC<Props> = ({
           <button
             onClick={openCreate}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm obsidian-btn-primary rounded-lg cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             New Rule
@@ -201,15 +202,15 @@ export const RulesView: React.FC<Props> = ({
       </div>
 
       {/* Department Filter */}
-      <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit overflow-x-auto max-w-full">
-        {(['All', ...DEPARTMENTS] as const).map((d) => (
+      <div className="flex items-center gap-1 p-1 bg-white/[0.04] border border-white/[0.07] rounded-lg w-fit overflow-x-auto max-w-full">
+        {(['All', ...departments] as const).map((d) => (
           <button
             key={d}
             onClick={() => setDeptFilter(d)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap cursor-pointer ${
               deptFilter === d
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-sky-400/15 text-sky-300 border-sky-400/25'
+                : 'text-slate-400 border-transparent hover:text-slate-200'
             }`}
           >
             {d === 'All' ? 'All Departments' : d}
@@ -219,12 +220,12 @@ export const RulesView: React.FC<Props> = ({
 
       {/* Rules List */}
       {rules.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
-          <ShieldCheck className="w-9 h-9 text-slate-400 mx-auto mb-3" />
-          <h3 className="text-base font-semibold text-slate-900">
+        <div className="obsidian-panel rounded-xl p-12 text-center">
+          <ShieldCheck className="w-9 h-9 text-slate-500 mx-auto mb-3" />
+          <h3 className="font-display text-base font-semibold text-slate-100">
             No rules configured for {formatMonthLabel(month)}
           </h3>
-          <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+          <p className="text-sm text-slate-400 mt-1 max-w-md mx-auto">
             Create custom department rules, copy policies from the previous month, or load the standard corporate policy pack to start enforcing automatic salary deductions.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
@@ -232,7 +233,7 @@ export const RulesView: React.FC<Props> = ({
               <button
                 onClick={onCopyFromPrevMonth}
                 disabled={busy}
-                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                className="px-4 py-2 text-sm font-medium obsidian-btn-ghost rounded-lg cursor-pointer"
               >
                 Copy {formatMonthLabel(prevMonth)} Rules
               </button>
@@ -240,43 +241,43 @@ export const RulesView: React.FC<Props> = ({
             <button
               onClick={onLoadDefaults}
               disabled={busy}
-              className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+              className="px-4 py-2 text-sm obsidian-btn-primary rounded-lg cursor-pointer"
             >
               Load Standard Policy Pack (8 Rules)
             </button>
           </div>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+        <div className="obsidian-panel rounded-xl divide-y divide-white/[0.06] overflow-hidden">
           {visibleRules.map((rule) => (
             <div
               key={rule.id}
               className={`px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors ${
-                rule.enabled ? 'bg-white' : 'bg-slate-50/70 opacity-70'
+                rule.enabled ? 'hover:bg-white/[0.025]' : 'bg-white/[0.015] opacity-60'
               }`}
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-sm font-semibold text-slate-900">{rule.name}</span>
-                  <span className="text-xs text-slate-400">·</span>
-                  <span className="text-xs text-slate-600">{rule.department === 'All' ? 'All departments' : rule.department}</span>
-                  <span className="text-xs text-slate-400">·</span>
+                  <span className="text-sm font-semibold text-slate-100">{rule.name}</span>
+                  <span className="text-xs text-slate-600">·</span>
+                  <span className="text-xs text-slate-400">{rule.department === 'All' ? 'All departments' : rule.department}</span>
+                  <span className="text-xs text-slate-600">·</span>
                   <span
                     className={`text-xs font-medium capitalize ${
                       rule.severity === 'high'
-                        ? 'text-red-700'
+                        ? 'text-red-400'
                         : rule.severity === 'medium'
-                          ? 'text-amber-700'
-                          : 'text-slate-600'
+                          ? 'text-amber-400'
+                          : 'text-slate-400'
                     }`}
                   >
                     {rule.severity} severity
                   </span>
                 </div>
-                <div className="mt-1 text-xs text-slate-600">
-                  <span className="font-medium text-slate-800">{describeRuleCondition(rule)}</span>
-                  <span className="mx-2 text-slate-300">|</span>
-                  <span className="text-red-700 font-medium">{describeRuleFormula(rule)}</span>
+                <div className="mt-1 text-xs text-slate-400">
+                  <span className="font-medium text-slate-200">{describeRuleCondition(rule)}</span>
+                  <span className="mx-2 text-slate-600">|</span>
+                  <span className="text-red-400 font-medium">{describeRuleFormula(rule)}</span>
                 </div>
                 {rule.description && (
                   <p className="mt-1 text-xs text-slate-500 max-w-2xl">{rule.description}</p>
@@ -288,26 +289,26 @@ export const RulesView: React.FC<Props> = ({
                   onClick={() => onToggleRule(rule)}
                   disabled={busy}
                   className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
-                    rule.enabled ? 'bg-slate-900' : 'bg-slate-300'
+                    rule.enabled ? 'bg-sky-400' : 'bg-white/15'
                   }`}
                   title={rule.enabled ? 'Disable rule' : 'Enable rule'}
                 >
                   <span
-                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                      rule.enabled ? 'translate-x-4.5' : 'translate-x-1'
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full transition-transform ${
+                      rule.enabled ? 'translate-x-4.5 bg-[#04101C]' : 'translate-x-1 bg-slate-300'
                     }`}
                   />
                 </button>
                 <button
                   onClick={() => openEdit(rule)}
-                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer"
+                  className="p-1.5 text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] rounded-md cursor-pointer transition-colors"
                   title="Edit rule"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => onDeleteRule(rule.id)}
-                  className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
+                  className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-md cursor-pointer transition-colors"
                   title="Delete rule"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -320,57 +321,57 @@ export const RulesView: React.FC<Props> = ({
 
       {/* Rule Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-lg shadow-xl my-8">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="obsidian-modal rounded-2xl w-full max-w-lg my-8">
+            <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-slate-100">
                 {editing ? 'Edit Compliance Rule' : `New Rule for ${formatMonthLabel(month)}`}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-100 rounded cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {formError && (
-                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg px-3 py-2">
                   {formError}
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Rule Name</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">Rule Name</label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Sales Client Dinner Limit"
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Department</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">Department</label>
                   <select
                     value={department}
                     onChange={(e) => setDepartment(e.target.value as RuleDepartment)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none"
+                    className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                   >
                     <option value="All">All Departments</option>
-                    {DEPARTMENTS.map((d) => (
+                    {departments.map((d) => (
                       <option key={d} value={d}>{d}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Severity</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">Severity</label>
                   <select
                     value={severity}
                     onChange={(e) => setSeverity(e.target.value as Severity)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none"
+                    className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                   >
                     <option value="high">High</option>
                     <option value="medium">Medium</option>
@@ -381,11 +382,11 @@ export const RulesView: React.FC<Props> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Condition Type</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">Condition Type</label>
                   <select
                     value={type}
                     onChange={(e) => setType(e.target.value as RuleType)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none"
+                    className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                   >
                     {Object.entries(RULE_TYPE_LABELS).map(([k, label]) => (
                       <option key={k} value={k}>{label}</option>
@@ -394,19 +395,19 @@ export const RulesView: React.FC<Props> = ({
                 </div>
                 {type !== 'restricted_category' && (
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
                       {type === 'daily_velocity'
                         ? 'Max Charges / Day'
                         : type === 'monthly_limit'
-                          ? 'Fixed Cap ($ or 0 for card cap)'
-                          : 'Threshold Amount ($)'}
+                          ? 'Fixed Cap (0 for card cap)'
+                          : 'Threshold Amount'}
                     </label>
                     <input
                       type="number"
                       min="0"
                       value={threshold}
                       onChange={(e) => setThreshold(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none"
+                      className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                     />
                   </div>
                 )}
@@ -414,17 +415,17 @@ export const RulesView: React.FC<Props> = ({
 
               {type === 'restricted_category' && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
                     Restricted Merchant Categories
                   </label>
-                  <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto p-2 border border-slate-200 rounded-lg bg-slate-50/50">
+                  <div className="grid grid-cols-2 gap-1.5 max-h-40 overflow-y-auto p-2.5 border border-white/[0.08] rounded-lg bg-[#060910]/60">
                     {MERCHANT_CATEGORIES.map((cat) => (
-                      <label key={cat} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer py-0.5">
+                      <label key={cat} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer py-0.5 hover:text-slate-100">
                         <input
                           type="checkbox"
                           checked={restricted.includes(cat)}
                           onChange={() => toggleRestrictedCategory(cat)}
-                          className="rounded border-slate-300 text-slate-900"
+                          className="rounded border-white/20 accent-sky-400"
                         />
                         {cat}
                       </label>
@@ -435,13 +436,13 @@ export const RulesView: React.FC<Props> = ({
 
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
                     Salary Deduction Formula
                   </label>
                   <select
                     value={penaltyMode}
                     onChange={(e) => setPenaltyMode(e.target.value as PenaltyMode)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none"
+                    className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                   >
                     {Object.entries(PENALTY_LABELS).map(([k, label]) => (
                       <option key={k} value={k}>{label}</option>
@@ -450,22 +451,22 @@ export const RulesView: React.FC<Props> = ({
                 </div>
                 {(penaltyMode === 'percentage' || penaltyMode === 'flat_fee') && (
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      {penaltyMode === 'percentage' ? 'Percentage (%)' : 'Flat Deduction ($)'}
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      {penaltyMode === 'percentage' ? 'Percentage (%)' : 'Flat Deduction'}
                     </label>
                     <input
                       type="number"
                       min="0"
                       value={penaltyValue}
                       onChange={(e) => setPenaltyValue(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none"
+                      className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                     />
                   </div>
                 )}
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1">
                   Policy Note (optional)
                 </label>
                 <textarea
@@ -474,7 +475,7 @@ export const RulesView: React.FC<Props> = ({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Describe why this rule exists and how employees avoid deductions."
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none resize-none"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg resize-none"
                 />
               </div>
 
@@ -482,14 +483,14 @@ export const RulesView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-sm font-medium obsidian-btn-ghost rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-sm obsidian-btn-primary rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   {editing ? 'Update Rule' : 'Save Rule'}
                 </button>

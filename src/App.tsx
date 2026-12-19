@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   AlertTriangle,
+  BarChart3,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -9,11 +10,13 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Moon,
   Receipt,
   RefreshCw,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   X,
 } from 'lucide-react';
 import {
@@ -25,8 +28,10 @@ import {
   ComplianceAlert,
   ComplianceRule,
   CorporateCard,
+  DEFAULT_DEPARTMENTS,
   DEFAULT_WORKSPACE_SETTINGS,
   Department,
+  DepartmentRecord,
   MonthlyReport,
   UserProfile,
   WorkspaceSettings,
@@ -47,7 +52,9 @@ import {
   bulkUpdateAlertStatus,
   copyRulesFromMonth,
   createDefaultRulesForMonth,
+  createDepartment,
   deleteCard,
+  deleteDepartment,
   deleteMonthlyReport,
   deleteRule,
   deleteTransaction,
@@ -69,6 +76,7 @@ import {
 } from './lib/firestoreService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OverviewView } from './components/OverviewView';
+import { IndividualSpendView } from './components/IndividualSpendView';
 import { CardsView } from './components/CardsView';
 import { RulesView } from './components/RulesView';
 import { TransactionsView } from './components/TransactionsView';
@@ -80,6 +88,7 @@ const DEFAULT_MONTH = '2026-12';
 
 const NAV_ITEMS: { id: AppView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'individuals', label: 'Individual Spend', icon: BarChart3 },
   { id: 'cards', label: 'Corporate Cards', icon: CreditCard },
   { id: 'rules', label: 'Monthly Rules', icon: SlidersHorizontal },
   { id: 'transactions', label: 'Transactions', icon: Receipt },
@@ -102,17 +111,51 @@ function DashboardApp() {
   const [view, setView] = useState<AppView>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [month, setMonth] = useState(DEFAULT_MONTH);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return window.localStorage.getItem('cardguard-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem('cardguard-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
   const [loadingData, setLoadingData] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [preselectedImportCardId, setPreselectedImportCardId] = useState<string | null>(null);
+  const [selectedIndividualCardId, setSelectedIndividualCardId] = useState<string | null>(null);
 
   const [cards, setCards] = useState<CorporateCard[]>([]);
   const [rules, setRules] = useState<ComplianceRule[]>([]);
   const [transactions, setTransactions] = useState<CardTransaction[]>([]);
   const [alerts, setAlerts] = useState<ComplianceAlert[]>([]);
   const [reports, setReports] = useState<MonthlyReport[]>([]);
+  const [departmentRecords, setDepartmentRecords] = useState<DepartmentRecord[]>([]);
+
+  const isSuperUser = useMemo(
+    () => profile?.role === 'admin' || user?.email === 'masukundani@gmail.com',
+    [profile, user]
+  );
+
+  const departments = useMemo(() => {
+    if (profile?.departmentsInitialized) {
+      return departmentRecords.map((d) => d.name);
+    }
+    return Array.from(
+      new Set([...DEFAULT_DEPARTMENTS, ...cards.map((c) => c.department)])
+    ).sort((a, b) => a.localeCompare(b));
+  }, [profile, departmentRecords, cards]);
 
   const settings: WorkspaceSettings = useMemo(() => {
     const code = profile?.currency && /^[A-Z]{3}$/.test(profile.currency)
@@ -128,6 +171,7 @@ function DashboardApp() {
       maxSalaryDeductionPct: profile?.maxSalaryDeductionPct ?? DEFAULT_WORKSPACE_SETTINGS.maxSalaryDeductionPct,
       payrollCutoffDay: profile?.payrollCutoffDay ?? DEFAULT_WORKSPACE_SETTINGS.payrollCutoffDay,
       autoAuditOnImport: profile?.autoAuditOnImport ?? DEFAULT_WORKSPACE_SETTINGS.autoAuditOnImport,
+      fiscalYearStartMonth: profile?.fiscalYearStartMonth ?? DEFAULT_WORKSPACE_SETTINGS.fiscalYearStartMonth,
     };
   }, [profile, user]);
 
@@ -165,6 +209,7 @@ function DashboardApp() {
         setTransactions([]);
         setAlerts([]);
         setReports([]);
+        setDepartmentRecords([]);
       }
     });
     return unsub;
@@ -179,6 +224,7 @@ function DashboardApp() {
       setTransactions(data.transactions);
       setAlerts(data.alerts);
       setReports(data.reports);
+      setDepartmentRecords(data.departments);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load workspace data.';
       showToast('error', msg.includes('Missing or insufficient') ? 'Permission denied while reading workspace.' : 'Could not load workspace data.');
@@ -266,7 +312,8 @@ function DashboardApp() {
         profile?.displayName || user.email || 'Finance Admin',
         latest.cards,
         latest.transactions,
-        latest.alerts
+        latest.alerts,
+        profile?.departmentsInitialized ? latest.departments.map((d) => d.name) : departments
       );
       await refreshWorkspace(user.uid);
       setView('reports');
@@ -291,7 +338,8 @@ function DashboardApp() {
         profile?.displayName || user.email || 'Finance Admin',
         latest.cards,
         latest.transactions,
-        latest.alerts
+        latest.alerts,
+        profile?.departmentsInitialized ? latest.departments.map((d) => d.name) : departments
       );
       await refreshWorkspace(user.uid);
       showToast('success', `Updated ${formatMonthLabel(report.month)} draft snapshot with latest data.`);
@@ -546,6 +594,7 @@ function DashboardApp() {
               maxSalaryDeductionPct: next.maxSalaryDeductionPct,
               payrollCutoffDay: next.payrollCutoffDay,
               autoAuditOnImport: next.autoAuditOnImport,
+              fiscalYearStartMonth: next.fiscalYearStartMonth,
             }
           : prev
       );
@@ -556,6 +605,63 @@ function DashboardApp() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleCreateDepartment = async (name: string) => {
+    if (!user || !isSuperUser) return;
+    setBusy(true);
+    try {
+      await createDepartment(
+        user.uid,
+        name,
+        departmentRecords,
+        Boolean(profile?.departmentsInitialized),
+        departments
+      );
+      setProfile((prev) => (prev ? { ...prev, departmentsInitialized: true } : prev));
+      await refreshWorkspace(user.uid);
+      showToast('success', `Created department "${name}".`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not create department.';
+      showToast('error', msg);
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteDepartment = async (name: string) => {
+    if (!user || !isSuperUser) return;
+    const assigned = cards.filter((c) => c.department === name).length;
+    if (assigned > 0) {
+      const msg = `Cannot delete "${name}" while ${assigned} card${assigned === 1 ? ' is' : 's are'} assigned to it.`;
+      showToast('error', msg);
+      throw new Error(msg);
+    }
+    setBusy(true);
+    try {
+      await deleteDepartment(
+        user.uid,
+        name,
+        departmentRecords,
+        Boolean(profile?.departmentsInitialized),
+        departments
+      );
+      setProfile((prev) => (prev ? { ...prev, departmentsInitialized: true } : prev));
+      await refreshWorkspace(user.uid);
+      showToast('info', `Deleted department "${name}".`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not delete department.';
+      showToast('error', msg);
+      throw err;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleInspectCard = (cardId: string) => {
+    setSelectedIndividualCardId(cardId);
+    setView('individuals');
   };
 
   const handleToggleReceipt = async (tx: CardTransaction) => {
@@ -678,52 +784,63 @@ function DashboardApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F8F9FB] flex items-center justify-center">
-        <div className="text-sm text-slate-500">Loading CardGuard Ledger...</div>
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-sm text-slate-400 font-mono tracking-wide">Loading CardGuard Ledger...</div>
       </div>
     );
   }
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-[#F8F9FB] flex flex-col justify-center items-center px-6 py-12">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-8">
-          <div className="flex items-center gap-2.5 text-slate-900 mb-6">
-            <ShieldCheck className="w-6 h-6" />
-            <span className="text-lg font-semibold tracking-tight">CardGuard Ledger</span>
+      <div className="min-h-screen flex flex-col justify-center items-center px-6 py-12 relative">
+        <button
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="fixed top-5 right-5 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg transition-colors cursor-pointer"
+        >
+          {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+        </button>
+        <div className="w-full max-w-md obsidian-panel rounded-2xl p-8">
+          <div className="flex items-center gap-2.5 text-slate-100 mb-7">
+            <div className="w-8 h-8 rounded-lg bg-sky-400/10 border border-sky-400/25 flex items-center justify-center text-sky-400">
+              <ShieldCheck className="w-4.5 h-4.5" />
+            </div>
+            <span className="font-display text-lg font-semibold tracking-tight">CardGuard Ledger</span>
           </div>
 
-          <h1 className="text-2xl font-semibold text-slate-900 tracking-tight leading-snug">
+          <h1 className="font-display text-2xl font-semibold text-slate-50 tracking-tight leading-snug">
             Corporate card compliance and payroll deductions.
           </h1>
-          <p className="mt-3 text-sm text-slate-600 leading-relaxed">
+          <p className="mt-3 text-sm text-slate-400 leading-relaxed">
             Monitor all 27 company credit cards across departments, configure monthly spending rules, catch violations automatically, and calculate exact employee salary deductions.
           </p>
 
-          <div className="mt-6 pt-6 border-t border-slate-100 space-y-2.5 text-xs text-slate-600">
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-slate-400">01.</span>
+          <div className="mt-6 pt-6 border-t border-white/[0.07] space-y-2.5 text-xs text-slate-400">
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-sky-400/90 tabular-nums">01.</span>
               <span>Department-scoped monthly policy engine</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-slate-400">02.</span>
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-sky-400/90 tabular-nums">02.</span>
               <span>Automated alerts for caps, categories, receipts &amp; split charges</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-slate-400">03.</span>
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-sky-400/90 tabular-nums">03.</span>
               <span>One-click monthly compliance reports &amp; payroll CSV export</span>
             </div>
           </div>
 
           {authError && (
-            <div className="mt-5 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+            <div className="mt-5 text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg px-3 py-2">
               {authError}
             </div>
           )}
 
           <button
             onClick={handleSignIn}
-            className="mt-7 w-full flex items-center justify-center gap-2.5 px-4 py-2.5 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+            className="mt-7 w-full flex items-center justify-center gap-2.5 px-4 py-2.5 obsidian-btn-primary text-sm rounded-lg transition-colors cursor-pointer"
           >
             <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -733,7 +850,7 @@ function DashboardApp() {
             </svg>
             Sign in with Google
           </button>
-          <p className="mt-4 text-center text-[11px] text-slate-400">
+          <p className="mt-4 text-center text-[11px] text-slate-500">
             Secure workspace storage powered by Google authentication.
           </p>
         </div>
@@ -744,12 +861,14 @@ function DashboardApp() {
   const activeNavLabel = NAV_ITEMS.find((n) => n.id === view)?.label ?? 'Overview';
 
   return (
-    <div className="min-h-screen bg-[#F8F9FB] flex">
+    <div className="min-h-screen flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 bg-white border-r border-slate-200 no-print">
-        <div className="h-16 px-6 border-b border-slate-100 flex items-center gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-slate-900 shrink-0" />
-          <span className="text-base font-semibold tracking-tight text-slate-900 whitespace-nowrap">
+      <aside className="hidden lg:flex lg:flex-col w-64 shrink-0 obsidian-sidebar no-print">
+        <div className="h-16 px-6 border-b border-white/[0.065] flex items-center gap-2.5">
+          <div className="w-7 h-7 rounded-md bg-sky-400/10 border border-sky-400/25 flex items-center justify-center text-sky-400 shrink-0">
+            <ShieldCheck className="w-4 h-4" />
+          </div>
+          <span className="font-display text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap">
             CardGuard Ledger
           </span>
         </div>
@@ -762,23 +881,23 @@ function DashboardApp() {
               <button
                 key={item.id}
                 onClick={() => setView(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between px-3 py-2 text-sm font-medium rounded-lg border transition-colors cursor-pointer ${
                   active
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-sky-400/12 text-sky-300 border-sky-400/20'
+                    : 'text-slate-400 border-transparent hover:bg-white/[0.04] hover:text-slate-100'
                 }`}
               >
                 <span className="flex items-center gap-2.5 whitespace-nowrap">
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-sky-400' : 'text-slate-500'}`} />
                   {item.label}
                 </span>
                 {item.id === 'cards' && cards.length > 0 && (
-                  <span className={`text-xs font-mono tabular-nums ${active ? 'text-slate-300' : 'text-slate-400'}`}>
+                  <span className={`text-xs font-mono tabular-nums ${active ? 'text-sky-300/80' : 'text-slate-500'}`}>
                     {cards.length}
                   </span>
                 )}
                 {item.id === 'deductions' && pendingAlertsCount > 0 && (
-                  <span className={`text-xs font-mono tabular-nums font-semibold ${active ? 'text-amber-300' : 'text-red-700'}`}>
+                  <span className={`text-xs font-mono tabular-nums font-semibold ${active ? 'text-amber-300' : 'text-red-400'}`}>
                     {pendingAlertsCount}
                   </span>
                 )}
@@ -787,20 +906,20 @@ function DashboardApp() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-100">
+        <div className="p-4 border-t border-white/[0.065]">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-900 truncate">
+              <div className="text-xs font-semibold text-slate-200 truncate">
                 {settings.companyName}
               </div>
-              <div className="text-[11px] text-slate-500 truncate">
+              <div className="text-[11px] text-slate-500 truncate font-mono">
                 {settings.currency} · {user.email}
               </div>
             </div>
             <button
               onClick={handleSignOut}
               title="Sign out"
-              className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-md cursor-pointer shrink-0"
+              className="p-1.5 text-slate-500 hover:text-slate-100 hover:bg-white/[0.06] rounded-md cursor-pointer shrink-0 transition-colors"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -811,11 +930,14 @@ function DashboardApp() {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex no-print">
-          <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileMenuOpen(false)} />
-          <div className="relative w-64 max-w-[80vw] bg-white h-full flex flex-col border-r border-slate-200">
-            <div className="h-16 px-5 border-b border-slate-100 flex items-center justify-between">
-              <span className="text-base font-semibold text-slate-900">CardGuard Ledger</span>
-              <button onClick={() => setMobileMenuOpen(false)} className="p-1 text-slate-500 cursor-pointer">
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
+          <div className="relative w-64 max-w-[80vw] obsidian-sidebar h-full flex flex-col">
+            <div className="h-16 px-5 border-b border-white/[0.065] flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-sky-400" />
+                <span className="font-display text-base font-semibold text-slate-100">CardGuard Ledger</span>
+              </div>
+              <button onClick={() => setMobileMenuOpen(false)} className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -830,19 +952,21 @@ function DashboardApp() {
                       setView(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm font-medium rounded-lg cursor-pointer ${
-                      active ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-sm font-medium rounded-lg border cursor-pointer ${
+                      active
+                        ? 'bg-sky-400/12 text-sky-300 border-sky-400/20'
+                        : 'text-slate-400 border-transparent hover:bg-white/[0.04] hover:text-slate-100'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <Icon className={`w-4 h-4 ${active ? 'text-sky-400' : 'text-slate-500'}`} />
                     {item.label}
                   </button>
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-slate-100 flex items-center justify-between">
-              <span className="text-xs text-slate-600 truncate">{user.email}</span>
-              <button onClick={handleSignOut} className="text-xs font-medium text-slate-700 cursor-pointer">
+            <div className="p-4 border-t border-white/[0.065] flex items-center justify-between">
+              <span className="text-xs text-slate-400 truncate">{user.email}</span>
+              <button onClick={handleSignOut} className="text-xs font-medium text-slate-300 hover:text-slate-100 cursor-pointer">
                 Sign out
               </button>
             </div>
@@ -853,19 +977,19 @@ function DashboardApp() {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-8 flex items-center justify-between gap-4 shrink-0 no-print">
+        <header className="h-16 obsidian-header px-4 lg:px-8 flex items-center justify-between gap-4 shrink-0 no-print sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+              className="lg:hidden p-1.5 text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] rounded-md cursor-pointer"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="hidden sm:inline text-slate-400">Workspace</span>
-              <span className="hidden sm:inline text-slate-300">/</span>
-              <h1 className="font-semibold text-slate-900 truncate whitespace-nowrap">
+              <span className="hidden sm:inline text-slate-500">Workspace</span>
+              <span className="hidden sm:inline text-slate-700">/</span>
+              <h1 className="font-display font-semibold text-slate-100 truncate whitespace-nowrap text-base">
                 {activeNavLabel}
               </h1>
             </div>
@@ -873,20 +997,20 @@ function DashboardApp() {
 
           <div className="flex items-center gap-3 shrink-0">
             {/* Month Cycle Switcher */}
-            <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50/70">
+            <div className="flex items-center border border-white/[0.09] rounded-lg bg-white/[0.03]">
               <button
                 onClick={() => setMonth((m) => getPreviousMonth(m))}
-                className="p-1.5 text-slate-500 hover:text-slate-900 cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-100 cursor-pointer transition-colors"
                 title="Previous month"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="px-2 text-xs font-medium text-slate-900 whitespace-nowrap font-mono tabular-nums">
+              <span className="px-2.5 text-xs font-medium text-slate-100 whitespace-nowrap font-mono tabular-nums">
                 {formatMonthLabel(month)}
               </span>
               <button
                 onClick={() => setMonth((m) => getNextMonth(m))}
-                className="p-1.5 text-slate-500 hover:text-slate-900 cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-100 cursor-pointer transition-colors"
                 title="Next month"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -894,9 +1018,19 @@ function DashboardApp() {
             </div>
 
             <button
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg transition-colors shrink-0 cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            </button>
+
+            <button
               onClick={() => handleRunAudit()}
               disabled={busy || cards.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs obsidian-btn-primary rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
               Run Audit
@@ -908,12 +1042,12 @@ function DashboardApp() {
         {toast && (
           <div className="px-4 lg:px-8 pt-4 no-print">
             <div
-              className={`px-4 py-2.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-3 ${
+              className={`px-4 py-2.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-3 backdrop-blur-md ${
                 toast.kind === 'error'
-                  ? 'bg-red-50 border-red-200 text-red-800'
+                  ? 'bg-red-500/10 border-red-500/25 text-red-300'
                   : toast.kind === 'success'
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-slate-100 border-slate-200 text-slate-800'
+                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+                    : 'bg-sky-400/10 border-sky-400/25 text-sky-200'
               }`}
             >
               <span>{toast.message}</span>
@@ -929,29 +1063,29 @@ function DashboardApp() {
           {loadingData && cards.length === 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-28 bg-white border border-slate-200 rounded-xl animate-pulse" />
+                <div key={i} className="h-28 obsidian-panel rounded-xl animate-pulse" />
               ))}
             </div>
           ) : cards.length === 0 && view === 'overview' ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 max-w-2xl mx-auto mt-6">
-              <h2 className="text-xl font-semibold text-slate-900">
+            <div className="obsidian-panel rounded-2xl p-10 max-w-2xl mx-auto mt-6">
+              <h2 className="font-display text-xl font-semibold text-slate-50">
                 Set up your 27 corporate credit cards
               </h2>
-              <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+              <p className="mt-2 text-sm text-slate-400 leading-relaxed">
                 Load your company card roster across Engineering, Sales, Marketing, Operations, Executive, and Finance along with default monthly spending rules, sample transactions, and automated salary deduction tracking — or add cards one by one.
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <button
                   onClick={handleSeed}
                   disabled={busy}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 obsidian-btn-primary text-sm rounded-lg cursor-pointer disabled:opacity-50 transition-colors"
                 >
                   <CreditCard className="w-4 h-4" />
                   {busy ? 'Setting up workspace...' : 'Initialize 27 Company Cards & Rules'}
                 </button>
                 <button
                   onClick={() => setView('cards')}
-                  className="px-4 py-2.5 text-sm font-medium text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
+                  className="px-4 py-2.5 text-sm font-medium obsidian-btn-ghost rounded-lg cursor-pointer transition-colors"
                 >
                   Add Cards Manually
                 </button>
@@ -962,19 +1096,36 @@ function DashboardApp() {
               {view === 'overview' && (
                 <OverviewView
                   month={month}
+                  departments={departments}
                   cards={cards}
                   rules={rules}
                   transactions={transactions}
                   alerts={alerts}
                   onNavigate={setView}
+                  onInspectCard={handleInspectCard}
                   onRunAudit={() => handleRunAudit()}
                   onGenerateReport={handleGenerateReport}
+                  theme={theme}
                   busy={busy}
+                />
+              )}
+              {view === 'individuals' && (
+                <IndividualSpendView
+                  month={month}
+                  fiscalYearStartMonth={settings.fiscalYearStartMonth}
+                  companyName={settings.companyName}
+                  cards={cards}
+                  transactions={transactions}
+                  alerts={alerts}
+                  selectedCardId={selectedIndividualCardId}
+                  onSelectCardId={setSelectedIndividualCardId}
+                  theme={theme}
                 />
               )}
               {view === 'cards' && (
                 <CardsView
                   month={month}
+                  departments={departments}
                   cards={cards}
                   transactions={transactions}
                   alerts={alerts}
@@ -985,12 +1136,14 @@ function DashboardApp() {
                     setPreselectedImportCardId(cardId);
                     setView('transactions');
                   }}
+                  onViewSpendPatterns={handleInspectCard}
                   busy={busy}
                 />
               )}
               {view === 'rules' && (
                 <RulesView
                   month={month}
+                  departments={departments}
                   rules={monthRules}
                   allRules={rules}
                   onSaveRule={handleSaveRule}
@@ -1005,6 +1158,7 @@ function DashboardApp() {
               {view === 'transactions' && (
                 <TransactionsView
                   month={month}
+                  departments={departments}
                   cards={cards}
                   transactions={transactions}
                   onLogTransaction={handleLogTransaction}
@@ -1019,6 +1173,7 @@ function DashboardApp() {
               {view === 'deductions' && (
                 <DeductionsView
                   month={month}
+                  departments={departments}
                   cards={cards}
                   transactions={transactions}
                   alerts={alerts}
@@ -1037,6 +1192,8 @@ function DashboardApp() {
                   companyName={settings.companyName}
                   payrollCutoffDay={settings.payrollCutoffDay}
                   maxSalaryDeductionPct={settings.maxSalaryDeductionPct}
+                  fiscalYearStartMonth={settings.fiscalYearStartMonth}
+                  departments={departments}
                   cards={cards}
                   transactions={transactions}
                   alerts={alerts}
@@ -1045,6 +1202,7 @@ function DashboardApp() {
                   onRefreshDraftReport={handleRefreshDraftReport}
                   onFinalizeReport={handleFinalizeReport}
                   onDeleteReport={handleDeleteReport}
+                  onInspectCard={handleInspectCard}
                   busy={busy}
                 />
               )}
@@ -1053,6 +1211,13 @@ function DashboardApp() {
                   settings={settings}
                   userEmail={user.email || ''}
                   onSaveSettings={handleSaveSettings}
+                  departments={departments}
+                  cards={cards}
+                  isSuperUser={isSuperUser}
+                  onCreateDepartment={handleCreateDepartment}
+                  onDeleteDepartment={handleDeleteDepartment}
+                  theme={theme}
+                  onThemeChange={setTheme}
                   busy={busy}
                 />
               )}

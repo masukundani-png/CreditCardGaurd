@@ -20,6 +20,7 @@ import {
   ComplianceRule,
   CorporateCard,
   Department,
+  DepartmentRecord,
   MonthlyReport,
   UserProfile,
   WorkspaceSettings,
@@ -102,6 +103,7 @@ export async function saveWorkspaceSettings(
   const cleanReceiptDays = Math.min(60, Math.max(1, Math.round(Number(settings.receiptDeadlineDays) || 3)));
   const cleanMaxCap = Math.min(100, Math.max(1, Math.round(Number(settings.maxSalaryDeductionPct) || 100)));
   const cleanCutoff = Math.min(31, Math.max(1, Math.round(Number(settings.payrollCutoffDay) || 25)));
+  const cleanFiscalStart = Math.min(12, Math.max(1, Math.round(Number(settings.fiscalYearStartMonth) || 1)));
 
   try {
     await updateDoc(doc(db, 'users', uid), {
@@ -112,6 +114,7 @@ export async function saveWorkspaceSettings(
       receiptDeadlineDays: cleanReceiptDays,
       maxSalaryDeductionPct: cleanMaxCap,
       payrollCutoffDay: cleanCutoff,
+      fiscalYearStartMonth: cleanFiscalStart,
       autoAuditOnImport: Boolean(settings.autoAuditOnImport),
       updatedAt: serverTimestamp(),
     });
@@ -126,16 +129,18 @@ export interface WorkspaceData {
   transactions: CardTransaction[];
   alerts: ComplianceAlert[];
   reports: MonthlyReport[];
+  departments: DepartmentRecord[];
 }
 
 export async function loadWorkspaceData(uid: string): Promise<WorkspaceData> {
   try {
-    const [cardsSnap, rulesSnap, txSnap, alertsSnap, reportsSnap] = await Promise.all([
+    const [cardsSnap, rulesSnap, txSnap, alertsSnap, reportsSnap, deptsSnap] = await Promise.all([
       getDocs(query(collection(db, 'cards'), where('ownerId', '==', uid), limit(100))),
       getDocs(query(collection(db, 'rules'), where('ownerId', '==', uid), limit(150))),
-      getDocs(query(collection(db, 'transactions'), where('ownerId', '==', uid), limit(250))),
-      getDocs(query(collection(db, 'alerts'), where('ownerId', '==', uid), limit(250))),
+      getDocs(query(collection(db, 'transactions'), where('ownerId', '==', uid), limit(1000))),
+      getDocs(query(collection(db, 'alerts'), where('ownerId', '==', uid), limit(1000))),
       getDocs(query(collection(db, 'reports'), where('ownerId', '==', uid), limit(50))),
+      getDocs(query(collection(db, 'departments'), where('ownerId', '==', uid), limit(100))),
     ]);
 
     const cards = cardsSnap.docs
@@ -171,9 +176,112 @@ export async function loadWorkspaceData(uid: string): Promise<WorkspaceData> {
         return b.id.localeCompare(a.id);
       });
 
-    return { cards, rules, transactions, alerts, reports };
+    const departments = deptsSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<DepartmentRecord, 'id'>) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return { cards, rules, transactions, alerts, reports, departments };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'workspace');
+  }
+}
+
+function makeDeptId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+  return `dept_${slug || 'unit'}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export async function createDepartment(
+  uid: string,
+  rawName: string,
+  existingRecords: DepartmentRecord[],
+  initialized: boolean,
+  baselineNames: string[]
+): Promise<void> {
+  const cleanName = sanitizeString(rawName.trim(), 60);
+  if (!cleanName || !/^[a-zA-Z0-9 &\-/]+$/.test(cleanName)) {
+    throw new Error('Department name may only contain letters, numbers, spaces, &, -, and /.');
+  }
+  const currentNames = initialized
+    ? existingRecords.map((r) => r.name)
+    : baselineNames;
+  if (currentNames.some((n) => n.toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`Department "${cleanName}" already exists.`);
+  }
+
+  try {
+    if (!initialized) {
+      const batch = writeBatch(db);
+      for (const name of Array.from(new Set([...baselineNames, cleanName]))) {
+        const id = makeDeptId(name);
+        batch.set(doc(db, 'departments', id), {
+          ownerId: uid,
+          name: sanitizeString(name, 60),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.update(doc(db, 'users', uid), {
+        departmentsInitialized: true,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return;
+    }
+
+    const id = makeDeptId(cleanName);
+    await setDoc(doc(db, 'departments', id), {
+      ownerId: uid,
+      name: cleanName,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'departments');
+  }
+}
+
+export async function deleteDepartment(
+  uid: string,
+  deptName: string,
+  existingRecords: DepartmentRecord[],
+  initialized: boolean,
+  baselineNames: string[]
+): Promise<void> {
+  try {
+    if (!initialized) {
+      const remaining = baselineNames.filter(
+        (n) => n.toLowerCase() !== deptName.toLowerCase()
+      );
+      const batch = writeBatch(db);
+      for (const name of remaining) {
+        const id = makeDeptId(name);
+        batch.set(doc(db, 'departments', id), {
+          ownerId: uid,
+          name: sanitizeString(name, 60),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      batch.update(doc(db, 'users', uid), {
+        departmentsInitialized: true,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return;
+    }
+
+    const target = existingRecords.find(
+      (r) => r.name.toLowerCase() === deptName.toLowerCase()
+    );
+    if (!target) return;
+    await deleteDoc(doc(db, 'departments', target.id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `departments/${deptName}`);
   }
 }
 
@@ -745,7 +853,8 @@ export async function generateMonthlyReport(
   generatedBy: string,
   cards: CorporateCard[],
   transactions: CardTransaction[],
-  alerts: ComplianceAlert[]
+  alerts: ComplianceAlert[],
+  departments?: string[]
 ): Promise<string> {
   const id = `report_${uid.slice(0, 8)}_${month.replace('-', '')}_${Date.now().toString(36)}`;
   const snapshot = buildMonthlyReportSnapshot(
@@ -754,7 +863,8 @@ export async function generateMonthlyReport(
     generatedBy,
     cards,
     transactions,
-    alerts
+    alerts,
+    departments
   );
   try {
     await setDoc(doc(db, 'reports', id), {
@@ -775,7 +885,8 @@ export async function refreshDraftReport(
   generatedBy: string,
   cards: CorporateCard[],
   transactions: CardTransaction[],
-  alerts: ComplianceAlert[]
+  alerts: ComplianceAlert[],
+  departments?: string[]
 ): Promise<void> {
   const snapshot = buildMonthlyReportSnapshot(
     uid,
@@ -783,7 +894,8 @@ export async function refreshDraftReport(
     generatedBy,
     cards,
     transactions,
-    alerts
+    alerts,
+    departments
   );
   try {
     await updateDoc(doc(db, 'reports', reportId), {

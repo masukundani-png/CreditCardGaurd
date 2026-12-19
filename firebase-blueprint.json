@@ -68,6 +68,16 @@
           "maxLength": 120,
           "description": "Default finance preparer name printed on reports"
         },
+        "fiscalYearStartMonth": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Starting month (1-12) of the organization's financial year for annual reporting"
+        },
+        "departmentsInitialized": {
+          "type": "boolean",
+          "description": "Whether the custom departments collection has been initialized"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -104,7 +114,9 @@
         },
         "department": {
           "type": "string",
-          "enum": ["Engineering", "Sales", "Marketing", "Operations", "Executive", "Finance"]
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9 &\\-/]+$"
         },
         "last4": {
           "type": "string",
@@ -178,7 +190,9 @@
         },
         "department": {
           "type": "string",
-          "enum": ["All", "Engineering", "Sales", "Marketing", "Operations", "Executive", "Finance"]
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9 &\\-/]+$"
         },
         "type": {
           "type": "string",
@@ -271,7 +285,9 @@
         },
         "department": {
           "type": "string",
-          "enum": ["Engineering", "Sales", "Marketing", "Operations", "Executive", "Finance"]
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9 &\\-/]+$"
         },
         "merchant": {
           "type": "string",
@@ -382,7 +398,9 @@
         },
         "department": {
           "type": "string",
-          "enum": ["Engineering", "Sales", "Marketing", "Operations", "Executive", "Finance"]
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9 &\\-/]+$"
         },
         "ruleId": {
           "type": "string",
@@ -553,12 +571,43 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DepartmentItem": {
+      "title": "DepartmentItem",
+      "description": "Organization department managed by super users",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9 &\\-/]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user profile and workspace preferences"
+    },
+    "/departments/{deptId}": {
+      "schema": { "$ref": "#/entities/DepartmentItem" },
+      "description": "Super-user managed organization departments"
     },
     "/cards/{cardId}": {
       "schema": { "$ref": "#/entities/CorporateCard" },

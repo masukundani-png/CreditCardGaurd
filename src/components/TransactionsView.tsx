@@ -13,13 +13,13 @@ import {
   CardTransaction,
   CorporateCard,
   Department,
-  DEPARTMENTS,
   MERCHANT_CATEGORIES,
 } from '../types';
 import { downloadCsv, formatCurrency, formatMonthLabel } from '../lib/complianceEngine';
 
 interface Props {
   month: string;
+  departments: string[];
   cards: CorporateCard[];
   transactions: CardTransaction[];
   onLogTransaction: (
@@ -53,6 +53,7 @@ interface Props {
 
 export const TransactionsView: React.FC<Props> = ({
   month,
+  departments,
   cards,
   transactions,
   onLogTransaction,
@@ -482,26 +483,26 @@ export const TransactionsView: React.FC<Props> = ({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search merchant, employee, category..."
-              className="pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none w-64"
+              className="pl-9 pr-3 py-2 text-sm obsidian-input rounded-lg w-64"
             />
           </div>
           <select
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value as 'All' | Department)}
-            className="px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none"
+            className="px-3 py-2 text-sm obsidian-input rounded-lg"
           >
             <option value="All">All Departments</option>
-            {DEPARTMENTS.map((d) => (
+            {departments.map((d) => (
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-white/[0.04] border border-white/[0.07] rounded-lg">
             {([
               ['all', 'All'],
               ['violation', 'Violations'],
@@ -510,10 +511,10 @@ export const TransactionsView: React.FC<Props> = ({
               <button
                 key={val}
                 onClick={() => setStatusFilter(val)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer ${
+                className={`px-2.5 py-1 text-xs font-medium rounded-md border cursor-pointer transition-colors ${
                   statusFilter === val
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-sky-400/15 text-sky-300 border-sky-400/25'
+                    : 'text-slate-400 border-transparent hover:text-slate-200'
                 }`}
               >
                 {label}
@@ -522,11 +523,11 @@ export const TransactionsView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleExportCsv}
             disabled={filtered.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             Export CSV
@@ -537,7 +538,7 @@ export const TransactionsView: React.FC<Props> = ({
               setImportOpen(true);
             }}
             disabled={busy || cards.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg cursor-pointer disabled:opacity-50"
           >
             <Upload className="w-3.5 h-3.5" />
             Import Statement
@@ -545,7 +546,7 @@ export const TransactionsView: React.FC<Props> = ({
           <button
             onClick={openLogModal}
             disabled={busy || cards.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm obsidian-btn-primary rounded-lg cursor-pointer disabled:opacity-50"
           >
             <Plus className="w-4 h-4" />
             Log Charge
@@ -553,18 +554,18 @@ export const TransactionsView: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="text-xs text-slate-500">
-        {formatMonthLabel(month)} · {filtered.length} transactions ·{' '}
-        <span className="text-red-700 font-medium">
+      <div className="text-xs text-slate-400">
+        {formatMonthLabel(month)} · <span className="font-mono text-slate-200 tabular-nums">{filtered.length}</span> transactions ·{' '}
+        <span className="text-red-400 font-medium">
           {filtered.filter((t) => t.complianceStatus === 'violation').length} flagged
         </span>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="obsidian-panel rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-slate-50/70 text-left text-xs font-medium text-slate-500 border-b border-slate-200">
+              <tr className="bg-white/[0.025] text-left text-xs font-medium text-slate-400 border-b border-white/[0.07]">
                 <th className="py-3 px-5">Date</th>
                 <th className="py-3 px-4">Cardholder</th>
                 <th className="py-3 px-4">Merchant</th>
@@ -575,10 +576,10 @@ export const TransactionsView: React.FC<Props> = ({
                 <th className="py-3 px-5 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-white/[0.05]">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
+                  <td colSpan={8} className="py-10 text-center text-sm text-slate-400">
                     No transactions found for {formatMonthLabel(month)}. Log a charge or import a CSV statement.
                   </td>
                 </tr>
@@ -586,23 +587,23 @@ export const TransactionsView: React.FC<Props> = ({
                 filtered.map((tx) => {
                   const card = cardById.get(tx.cardId);
                   return (
-                    <tr key={tx.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-3 px-5 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                    <tr key={tx.id} className="hover:bg-white/[0.03] transition-colors">
+                      <td className="py-3 px-5 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
                         <div>{tx.date}</div>
-                        <div className="text-slate-400">{tx.dayOfWeek}</div>
+                        <div className="text-slate-500">{tx.dayOfWeek}</div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-medium text-slate-900">{tx.cardholderName}</div>
-                        <div className="text-xs text-slate-500">
+                        <div className="font-medium text-slate-100">{tx.cardholderName}</div>
+                        <div className="text-xs text-slate-400">
                           {tx.department} {card ? `· •••• ${card.last4}` : ''}
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <div className="text-slate-900">{tx.merchant}</div>
-                        {tx.notes && <div className="text-xs text-slate-400 truncate max-w-[200px]">{tx.notes}</div>}
+                        <div className="text-slate-100">{tx.merchant}</div>
+                        {tx.notes && <div className="text-xs text-slate-500 truncate max-w-[200px]">{tx.notes}</div>}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600">{tx.category}</td>
-                      <td className="py-3 px-4 text-right font-mono font-medium text-slate-900 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-xs text-slate-400">{tx.category}</td>
+                      <td className="py-3 px-4 text-right font-mono font-medium text-slate-100 tabular-nums whitespace-nowrap">
                         {formatCurrency(tx.amount)}
                       </td>
                       <td className="py-3 px-4">
@@ -610,7 +611,7 @@ export const TransactionsView: React.FC<Props> = ({
                           onClick={() => onToggleReceipt(tx)}
                           disabled={busy}
                           className={`text-xs font-medium cursor-pointer hover:underline ${
-                            tx.hasReceipt ? 'text-emerald-700' : 'text-amber-700'
+                            tx.hasReceipt ? 'text-emerald-400' : 'text-amber-400'
                           }`}
                           title="Click to toggle receipt status and re-evaluate"
                         >
@@ -619,16 +620,16 @@ export const TransactionsView: React.FC<Props> = ({
                       </td>
                       <td className="py-3 px-4">
                         {tx.complianceStatus === 'violation' ? (
-                          <span className="text-xs font-medium text-red-700">
+                          <span className="text-xs font-medium text-red-400">
                             Violation ({tx.violationCount})
                           </span>
                         ) : tx.complianceStatus === 'compliant' ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             Compliant
                           </span>
                         ) : (
-                          <span className="text-xs text-slate-500 capitalize">
+                          <span className="text-xs text-slate-400 capitalize">
                             {tx.complianceStatus}
                           </span>
                         )}
@@ -638,7 +639,7 @@ export const TransactionsView: React.FC<Props> = ({
                           onClick={() => onDeleteTx(tx)}
                           disabled={busy}
                           title="Delete transaction"
-                          className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md cursor-pointer"
+                          className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-md cursor-pointer transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -654,26 +655,26 @@ export const TransactionsView: React.FC<Props> = ({
 
       {/* Log Transaction Modal */}
       {logOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900">Log Card Transaction</h3>
-              <button onClick={() => setLogOpen(false)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="obsidian-modal rounded-2xl w-full max-w-md">
+            <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-slate-100">Log Card Transaction</h3>
+              <button onClick={() => setLogOpen(false)} className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleLogSubmit} className="p-6 space-y-4">
               {formError && (
-                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg px-3 py-2">
                   {formError}
                 </div>
               )}
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Corporate Card</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">Corporate Card</label>
                 <select
                   value={cardId}
                   onChange={(e) => setCardId(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                 >
                   {cards.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -684,16 +685,16 @@ export const TransactionsView: React.FC<Props> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Date</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">Date</label>
                   <input
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Amount ($)</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">Amount</label>
                   <input
                     type="number"
                     min="0.01"
@@ -701,49 +702,49 @@ export const TransactionsView: React.FC<Props> = ({
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="250.00"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
+                    className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Merchant</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">Merchant</label>
                 <input
                   type="text"
                   value={merchant}
                   onChange={(e) => setMerchant(e.target.value)}
                   placeholder="e.g. Delta Air Lines"
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Merchant Category</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">Merchant Category</label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                 >
                   {MERCHANT_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
               </div>
-              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <label className="flex items-center gap-2 text-sm text-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={hasReceipt}
                   onChange={(e) => setHasReceipt(e.target.checked)}
-                  className="rounded border-slate-300"
+                  className="rounded border-white/20 accent-sky-400"
                 />
                 Itemized receipt attached
               </label>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Notes (optional)</label>
+                <label className="block text-xs font-medium text-slate-300 mb-1">Notes (optional)</label>
                 <input
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Business purpose"
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                 />
               </div>
               <p className="text-[11px] text-slate-500">
@@ -753,14 +754,14 @@ export const TransactionsView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setLogOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-sm font-medium obsidian-btn-ghost rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-sm obsidian-btn-primary rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   Save &amp; Check Rules
                 </button>
@@ -772,33 +773,33 @@ export const TransactionsView: React.FC<Props> = ({
 
       {/* Bulk CSV Import Modal */}
       {importOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl shadow-xl my-8">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900">Upload Bank Statement (CSV)</h3>
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="obsidian-modal rounded-2xl w-full max-w-xl my-8">
+            <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-slate-100">Upload Bank Statement (CSV)</h3>
               <button
                 onClick={() => {
                   setImportOpen(false);
                   setUploadedFileName('');
                 }}
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleCsvSubmit} className="p-6 space-y-4">
               {/* Statement Scope Switch */}
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              <div className="flex items-center gap-1 p-1 bg-white/[0.04] border border-white/[0.07] rounded-lg">
                 <button
                   type="button"
                   onClick={() => {
                     setImportMode('single');
                     setImportError('');
                   }}
-                  className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
                     importMode === 'single'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-sky-400/15 text-sky-300 border-sky-400/25'
+                      : 'text-slate-400 border-transparent hover:text-slate-200'
                   }`}
                 >
                   Single Card / Holder Statement
@@ -809,10 +810,10 @@ export const TransactionsView: React.FC<Props> = ({
                     setImportMode('multi');
                     setImportError('');
                   }}
-                  className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                  className={`flex-1 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
                     importMode === 'multi'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-sky-400/15 text-sky-300 border-sky-400/25'
+                      : 'text-slate-400 border-transparent hover:text-slate-200'
                   }`}
                 >
                   Multi-Card Statement
@@ -821,7 +822,7 @@ export const TransactionsView: React.FC<Props> = ({
 
               {importMode === 'single' && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
                     Assign statement to card / cardholder
                   </label>
                   <select
@@ -830,7 +831,7 @@ export const TransactionsView: React.FC<Props> = ({
                       setImportCardId(e.target.value);
                       setImportError('');
                     }}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                   >
                     {cards.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -855,8 +856,8 @@ export const TransactionsView: React.FC<Props> = ({
                 onClick={() => fileInputRef.current?.click()}
                 className={`border border-dashed rounded-xl p-6 text-center transition-colors cursor-pointer ${
                   isDragging
-                    ? 'border-slate-900 bg-slate-100'
-                    : 'border-slate-300 bg-slate-50/70 hover:border-slate-400 hover:bg-slate-50'
+                    ? 'border-sky-400 bg-sky-400/10'
+                    : 'border-white/15 bg-white/[0.025] hover:border-sky-400/50 hover:bg-white/[0.04]'
                 }`}
               >
                 <input
@@ -866,22 +867,22 @@ export const TransactionsView: React.FC<Props> = ({
                   className="hidden"
                   onChange={(e) => loadCsvFile(e.target.files?.[0])}
                 />
-                <FileSpreadsheet className="w-7 h-7 text-slate-500 mx-auto mb-2" />
+                <FileSpreadsheet className="w-7 h-7 text-sky-400/80 mx-auto mb-2" />
                 {uploadedFileName ? (
-                  <div className="text-sm font-medium text-slate-900">
-                    Loaded <span className="font-mono">{uploadedFileName}</span>
-                    <div className="text-xs text-slate-500 font-normal mt-0.5">
+                  <div className="text-sm font-medium text-slate-100">
+                    Loaded <span className="font-mono text-sky-300">{uploadedFileName}</span>
+                    <div className="text-xs text-slate-400 font-normal mt-0.5">
                       {csvText.split(/\r?\n/).filter((l) => l.trim()).length} lines ready · Click to replace file
                     </div>
                   </div>
                 ) : (
                   <>
-                    <div className="text-sm font-medium text-slate-900">
+                    <div className="text-sm font-medium text-slate-100">
                       {importMode === 'single' && selectedImportCard
                         ? `Upload statement CSV for ${selectedImportCard.cardholderName} (•••• ${selectedImportCard.last4})`
                         : 'Click to choose a CSV bank statement or drag it here'}
                     </div>
-                    <div className="text-xs text-slate-500 mt-1">
+                    <div className="text-xs text-slate-400 mt-1">
                       {importMode === 'single'
                         ? 'No employee ID or card column needed — every row applies to this card'
                         : 'Matches cards automatically by Employee ID or last 4 digits'}
@@ -890,10 +891,10 @@ export const TransactionsView: React.FC<Props> = ({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                 <span>
                   Columns:{' '}
-                  <code className="font-mono bg-slate-100 px-1.5 py-0.5 rounded text-[11px]">
+                  <code className="font-mono bg-white/[0.06] border border-white/[0.08] text-slate-200 px-1.5 py-0.5 rounded text-[11px]">
                     {importMode === 'single'
                       ? 'date, merchant, category, amount[, hasReceipt]'
                       : 'employeeIdOrLast4, date, merchant, category, amount[, hasReceipt]'}
@@ -903,14 +904,14 @@ export const TransactionsView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={handleLoadOverSpendSample}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-red-700 hover:text-red-800 underline underline-offset-2 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-red-400 hover:text-red-300 underline underline-offset-2 cursor-pointer"
                   >
                     Load over-spend sample
                   </button>
                   <button
                     type="button"
                     onClick={handleDownloadOverSpendSample}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 underline underline-offset-2 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-300 hover:text-slate-100 underline underline-offset-2 cursor-pointer"
                   >
                     <Download className="w-3 h-3" />
                     Over-spend CSV
@@ -918,7 +919,7 @@ export const TransactionsView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={handleDownloadTemplate}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-900 underline underline-offset-2 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-300 hover:text-slate-100 underline underline-offset-2 cursor-pointer"
                   >
                     <Download className="w-3 h-3" />
                     Template
@@ -927,13 +928,13 @@ export const TransactionsView: React.FC<Props> = ({
               </div>
 
               {importError && (
-                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg px-3 py-2">
                   {importError}
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1">
                   Preview or paste CSV rows
                 </label>
                 <textarea
@@ -948,7 +949,7 @@ export const TransactionsView: React.FC<Props> = ({
                       ? `${month}-16, AWS Cloud, Cloud Infrastructure, 680.00, true\n${month}-17, City Lounge, Alcohol & Bars, 195.50, false`
                       : `EMP-1001, ${month}-16, AWS Cloud, Cloud Infrastructure, 680.00, true\n9125, ${month}-17, City Lounge, Alcohol & Bars, 195.50, false`
                   }
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-lg focus:outline-none"
+                  className="w-full px-3 py-2 text-xs font-mono obsidian-input rounded-lg"
                 />
               </div>
 
@@ -959,14 +960,14 @@ export const TransactionsView: React.FC<Props> = ({
                     setImportOpen(false);
                     setUploadedFileName('');
                   }}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-sm font-medium obsidian-btn-ghost rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-sm obsidian-btn-primary rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   Import &amp; Run Audit
                 </button>

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BarChart3,
   Edit2,
   Lock,
   Plus,
@@ -16,12 +17,12 @@ import {
   ComplianceAlert,
   CorporateCard,
   Department,
-  DEPARTMENTS,
 } from '../types';
 import { formatCurrency, roundMoney } from '../lib/complianceEngine';
 
 interface Props {
   month: string;
+  departments: string[];
   cards: CorporateCard[];
   transactions: CardTransaction[];
   alerts: ComplianceAlert[];
@@ -40,11 +41,13 @@ interface Props {
   onToggleFreeze: (card: CorporateCard) => Promise<void>;
   onDeleteCard: (cardId: string) => Promise<void>;
   onUploadStatement: (cardId: string) => void;
+  onViewSpendPatterns: (cardId: string) => void;
   busy: boolean;
 }
 
 export const CardsView: React.FC<Props> = ({
   month,
+  departments,
   cards,
   transactions,
   alerts,
@@ -52,6 +55,7 @@ export const CardsView: React.FC<Props> = ({
   onToggleFreeze,
   onDeleteCard,
   onUploadStatement,
+  onViewSpendPatterns,
   busy,
 }) => {
   const [search, setSearch] = useState('');
@@ -62,7 +66,7 @@ export const CardsView: React.FC<Props> = ({
 
   const [formName, setFormName] = useState('');
   const [formEmpId, setFormEmpId] = useState('');
-  const [formDept, setFormDept] = useState<Department>('Engineering');
+  const [formDept, setFormDept] = useState<Department>(departments[0] ?? 'Engineering');
   const [formLast4, setFormLast4] = useState('');
   const [formNetwork, setFormNetwork] = useState<CardNetwork>('Visa');
   const [formLimit, setFormLimit] = useState('5000');
@@ -113,7 +117,7 @@ export const CardsView: React.FC<Props> = ({
     setEditing(null);
     setFormName('');
     setFormEmpId(`EMP-${7000 + cards.length + 1}`);
-    setFormDept('Engineering');
+    setFormDept(departments[0] ?? 'Engineering');
     setFormLast4('');
     setFormNetwork('Visa');
     setFormLimit('5000');
@@ -180,25 +184,25 @@ export const CardsView: React.FC<Props> = ({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search name, ID, or last 4..."
-              className="pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 w-64"
+              className="pl-9 pr-3 py-2 text-sm obsidian-input rounded-lg w-64"
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
-            {(['All', ...DEPARTMENTS] as const).map((dept) => (
+          <div className="flex items-center gap-1 p-1 bg-white/[0.04] border border-white/[0.07] rounded-lg overflow-x-auto max-w-full">
+            {(['All', ...departments] as const).map((dept) => (
               <button
                 key={dept}
                 onClick={() => setDeptFilter(dept)}
-                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   deptFilter === dept
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-sky-400/15 text-sky-300 border-sky-400/25'
+                    : 'text-slate-400 border-transparent hover:text-slate-200'
                 }`}
               >
                 {dept}
@@ -210,7 +214,7 @@ export const CardsView: React.FC<Props> = ({
         <button
           onClick={openCreate}
           disabled={busy}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-slate-900 text-white text-sm font-medium rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          className="inline-flex items-center gap-2 px-4 py-2 obsidian-btn-primary text-sm rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
         >
           <Plus className="w-4 h-4" />
           Add Card
@@ -218,14 +222,17 @@ export const CardsView: React.FC<Props> = ({
       </div>
 
       {/* Sub-filter & Summary Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
         <div className="flex items-center gap-2">
-          <span>Showing <strong className="text-slate-900 font-mono tabular-nums">{filteredCards.length}</strong> of <strong className="text-slate-900 font-mono tabular-nums">{cards.length}</strong> cards</span>
-          <span aria-hidden="true">·</span>
+          <span>
+            Showing <strong className="text-slate-100 font-mono tabular-nums">{filteredCards.length}</strong> of{' '}
+            <strong className="text-slate-100 font-mono tabular-nums">{cards.length}</strong> cards
+          </span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
           <span>{statusCounts.active} active</span>
-          <span aria-hidden="true">·</span>
-          <span className={statusCounts.flagged > 0 ? 'text-amber-700 font-medium' : ''}>{statusCounts.flagged} flagged</span>
-          <span aria-hidden="true">·</span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span className={statusCounts.flagged > 0 ? 'text-amber-400 font-medium' : ''}>{statusCounts.flagged} flagged</span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
           <span>{statusCounts.frozen} frozen</span>
         </div>
 
@@ -234,10 +241,10 @@ export const CardsView: React.FC<Props> = ({
             <button
               key={s}
               onClick={() => setStatusFilter(s)}
-              className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize transition-colors cursor-pointer ${
+              className={`px-2.5 py-1 text-xs font-medium rounded-md capitalize border transition-colors cursor-pointer ${
                 statusFilter === s
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-200/70'
+                  ? 'bg-sky-400/15 text-sky-300 border-sky-400/25'
+                  : 'text-slate-400 border-transparent hover:bg-white/[0.05] hover:text-slate-200'
               }`}
             >
               {s}
@@ -247,11 +254,11 @@ export const CardsView: React.FC<Props> = ({
       </div>
 
       {/* Cards Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="obsidian-panel rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-slate-50/70 text-left text-xs font-medium text-slate-500 border-b border-slate-200">
+              <tr className="bg-white/[0.025] text-left text-xs font-medium text-slate-400 border-b border-white/[0.07]">
                 <th className="py-3 px-5">Cardholder</th>
                 <th className="py-3 px-4">Department</th>
                 <th className="py-3 px-4">Card</th>
@@ -262,10 +269,10 @@ export const CardsView: React.FC<Props> = ({
                 <th className="py-3 px-5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-white/[0.05]">
               {filteredCards.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
+                  <td colSpan={8} className="py-10 text-center text-sm text-slate-400">
                     No cards match the selected filters.
                   </td>
                 </tr>
@@ -276,56 +283,56 @@ export const CardsView: React.FC<Props> = ({
                   const isOver = card.monthlyLimit > 0 && spend > card.monthlyLimit;
                   const ded = monthDeductionByCard.get(card.id);
                   return (
-                    <tr key={card.id} className="hover:bg-slate-50/60 transition-colors">
+                    <tr key={card.id} className="hover:bg-white/[0.03] transition-colors">
                       <td className="py-3 px-5">
-                        <div className="font-medium text-slate-900">{card.cardholderName}</div>
+                        <div className="font-medium text-slate-100">{card.cardholderName}</div>
                         <div className="text-xs font-mono text-slate-500">{card.employeeId}</div>
                       </td>
-                      <td className="py-3 px-4 text-slate-700">{card.department}</td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-700 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-slate-300">{card.department}</td>
+                      <td className="py-3 px-4 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
                         {card.network} ·••• {card.last4}
                       </td>
                       <td className="py-3 px-4 min-w-[190px]">
-                        <div className="flex items-center justify-between text-xs font-mono tabular-nums mb-1">
-                          <span className={isOver ? 'text-red-700 font-semibold' : 'text-slate-900'}>
+                        <div className="flex items-center justify-between text-xs font-mono tabular-nums mb-1.5">
+                          <span className={isOver ? 'text-red-400 font-semibold' : 'text-slate-100'}>
                             {formatCurrency(spend)}
                           </span>
                           <span className="text-slate-500">/ {formatCurrency(card.monthlyLimit)}</span>
                         </div>
-                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                        <div className="h-1.5 w-full bg-white/[0.08] rounded-full overflow-hidden">
                           <div
                             className={`h-full transition-all ${
                               isOver
-                                ? 'bg-red-600'
+                                ? 'bg-red-500'
                                 : utilPct >= 80
-                                  ? 'bg-amber-500'
-                                  : 'bg-slate-800'
+                                  ? 'bg-amber-400'
+                                  : 'bg-sky-400'
                             }`}
                             style={{ width: `${utilPct}%` }}
                           />
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-slate-700 tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono text-slate-300 tabular-nums">
                         {formatCurrency(card.monthlySalary)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">
                         {ded && ded.amount > 0 ? (
                           <div>
-                            <div className="text-red-700 font-semibold">-{formatCurrency(ded.amount)}</div>
+                            <div className="text-red-400 font-semibold">-{formatCurrency(ded.amount)}</div>
                             <div className="text-[11px] text-slate-500">{ded.count} {ded.count === 1 ? 'alert' : 'alerts'}</div>
                           </div>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-600">—</span>
                         )}
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className={`text-xs font-medium capitalize ${
                             card.status === 'active'
-                              ? 'text-emerald-700'
+                              ? 'text-emerald-400'
                               : card.status === 'flagged'
-                                ? 'text-amber-700'
-                                : 'text-red-700'
+                                ? 'text-amber-400'
+                                : 'text-red-400'
                           }`}
                         >
                           {card.status}
@@ -334,23 +341,30 @@ export const CardsView: React.FC<Props> = ({
                       <td className="py-3 px-5">
                         <div className="flex items-center justify-end gap-1">
                           <button
+                            onClick={() => onViewSpendPatterns(card.id)}
+                            title={`View spend patterns for ${card.cardholderName}`}
+                            className="p-1.5 text-slate-400 hover:text-sky-300 hover:bg-sky-400/10 rounded-md transition-colors cursor-pointer"
+                          >
+                            <BarChart3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
                             onClick={() => onUploadStatement(card.id)}
                             title={`Upload statement for ${card.cardholderName}`}
-                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-400 hover:text-sky-300 hover:bg-sky-400/10 rounded-md transition-colors cursor-pointer"
                           >
                             <Upload className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => openEdit(card)}
                             title="Edit card"
-                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] rounded-md transition-colors cursor-pointer"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => onToggleFreeze(card)}
                             title={card.status === 'frozen' ? 'Unfreeze card' : 'Freeze card'}
-                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-400 hover:text-amber-300 hover:bg-amber-500/10 rounded-md transition-colors cursor-pointer"
                           >
                             {card.status === 'frozen' ? (
                               <Unlock className="w-3.5 h-3.5" />
@@ -361,7 +375,7 @@ export const CardsView: React.FC<Props> = ({
                           <button
                             onClick={() => onDeleteCard(card.id)}
                             title="Remove card"
-                            className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors cursor-pointer"
+                            className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-md transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -378,27 +392,27 @@ export const CardsView: React.FC<Props> = ({
 
       {/* Add / Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="obsidian-modal rounded-2xl w-full max-w-md">
+            <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-slate-100">
                 {editing ? 'Edit Corporate Card' : 'Add Corporate Card'}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                className="p-1 text-slate-400 hover:text-slate-100 rounded cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               {formError && (
-                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg px-3 py-2">
                   {formError}
                 </div>
               )}
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1">
                   Cardholder Name
                 </label>
                 <input
@@ -406,12 +420,12 @@ export const CardsView: React.FC<Props> = ({
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="Jane Doe"
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
                     Employee ID
                   </label>
                   <input
@@ -419,19 +433,19 @@ export const CardsView: React.FC<Props> = ({
                     value={formEmpId}
                     onChange={(e) => setFormEmpId(e.target.value)}
                     placeholder="EMP-1028"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
                     Department
                   </label>
                   <select
                     value={formDept}
                     onChange={(e) => setFormDept(e.target.value as Department)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                   >
-                    {DEPARTMENTS.map((d) => (
+                    {departments.map((d) => (
                       <option key={d} value={d}>{d}</option>
                     ))}
                   </select>
@@ -439,13 +453,13 @@ export const CardsView: React.FC<Props> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
                     Card Network
                   </label>
                   <select
                     value={formNetwork}
                     onChange={(e) => setFormNetwork(e.target.value as CardNetwork)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full px-3 py-2 text-sm obsidian-input rounded-lg"
                   >
                     <option value="Visa">Visa</option>
                     <option value="Mastercard">Mastercard</option>
@@ -453,7 +467,7 @@ export const CardsView: React.FC<Props> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
                     Last 4 Digits
                   </label>
                   <input
@@ -462,14 +476,14 @@ export const CardsView: React.FC<Props> = ({
                     value={formLast4}
                     onChange={(e) => setFormLast4(e.target.value.replace(/\D/g, ''))}
                     placeholder="4821"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Monthly Spend Limit ($)
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    Monthly Spend Limit
                   </label>
                   <input
                     type="number"
@@ -477,12 +491,12 @@ export const CardsView: React.FC<Props> = ({
                     step="50"
                     value={formLimit}
                     onChange={(e) => setFormLimit(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Monthly Salary ($)
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    Monthly Salary
                   </label>
                   <input
                     type="number"
@@ -490,7 +504,7 @@ export const CardsView: React.FC<Props> = ({
                     step="100"
                     value={formSalary}
                     onChange={(e) => setFormSalary(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                   />
                 </div>
               </div>
@@ -498,14 +512,14 @@ export const CardsView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-sm font-medium obsidian-btn-ghost rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-sm obsidian-btn-primary rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   {editing ? 'Save Changes' : 'Create Card'}
                 </button>

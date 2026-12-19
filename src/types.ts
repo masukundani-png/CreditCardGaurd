@@ -1,12 +1,6 @@
-export type Department =
-  | 'Engineering'
-  | 'Sales'
-  | 'Marketing'
-  | 'Operations'
-  | 'Executive'
-  | 'Finance';
+export type Department = string;
 
-export const DEPARTMENTS: Department[] = [
+export const DEFAULT_DEPARTMENTS: Department[] = [
   'Engineering',
   'Sales',
   'Marketing',
@@ -14,6 +8,16 @@ export const DEPARTMENTS: Department[] = [
   'Executive',
   'Finance',
 ];
+
+export const DEPARTMENTS: Department[] = DEFAULT_DEPARTMENTS;
+
+export interface DepartmentRecord {
+  id: string;
+  ownerId: string;
+  name: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
 
 export type RuleDepartment = 'All' | Department;
 export type CardNetwork = 'Visa' | 'Mastercard' | 'Amex';
@@ -83,6 +87,27 @@ export const CURRENCY_OPTIONS: CurrencyOption[] = [
   { code: 'JPY', label: 'Japanese Yen', symbol: '¥' },
 ];
 
+export interface MonthOption {
+  value: number;
+  label: string;
+  shortLabel: string;
+}
+
+export const MONTH_OPTIONS: MonthOption[] = [
+  { value: 1, label: 'January', shortLabel: 'Jan' },
+  { value: 2, label: 'February', shortLabel: 'Feb' },
+  { value: 3, label: 'March', shortLabel: 'Mar' },
+  { value: 4, label: 'April', shortLabel: 'Apr' },
+  { value: 5, label: 'May', shortLabel: 'May' },
+  { value: 6, label: 'June', shortLabel: 'Jun' },
+  { value: 7, label: 'July', shortLabel: 'Jul' },
+  { value: 8, label: 'August', shortLabel: 'Aug' },
+  { value: 9, label: 'September', shortLabel: 'Sep' },
+  { value: 10, label: 'October', shortLabel: 'Oct' },
+  { value: 11, label: 'November', shortLabel: 'Nov' },
+  { value: 12, label: 'December', shortLabel: 'Dec' },
+];
+
 export interface WorkspaceSettings {
   companyName: string;
   preparedBy: string;
@@ -92,6 +117,7 @@ export interface WorkspaceSettings {
   maxSalaryDeductionPct: number;
   payrollCutoffDay: number;
   autoAuditOnImport: boolean;
+  fiscalYearStartMonth: number;
 }
 
 export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
@@ -103,6 +129,7 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   maxSalaryDeductionPct: 100,
   payrollCutoffDay: 25,
   autoAuditOnImport: true,
+  fiscalYearStartMonth: 1,
 };
 
 export interface UserProfile {
@@ -112,6 +139,7 @@ export interface UserProfile {
   role: 'admin' | 'member';
   photoURL?: string;
   seedInitialized?: boolean;
+  departmentsInitialized?: boolean;
   currency?: string;
   currencyDecimals?: 0 | 2;
   receiptDeadlineDays?: number;
@@ -119,6 +147,7 @@ export interface UserProfile {
   payrollCutoffDay?: number;
   autoAuditOnImport?: boolean;
   preparedBy?: string;
+  fiscalYearStartMonth?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -251,8 +280,63 @@ export interface MonthlyReport {
   updatedAt?: unknown;
 }
 
+export interface AnnualReportMonthRow {
+  month: string;
+  label: string;
+  totalSpend: number;
+  txCount: number;
+  alertCount: number;
+  totalDeductions: number;
+  complianceRate: number;
+}
+
+export interface AnnualEmployeeReportRow {
+  cardId: string;
+  cardholderName: string;
+  employeeId: string;
+  department: Department;
+  last4: string;
+  monthlySalary: number;
+  annualSalary: number;
+  totalSpend: number;
+  violationCount: number;
+  totalDeduction: number;
+  salaryImpactPct: number;
+  pendingAmount: number;
+  approvedAmount: number;
+  deductedAmount: number;
+  waivedAmount: number;
+}
+
+export interface AnnualReportData {
+  startYear: number;
+  startMonth: number;
+  label: string;
+  title: string;
+  startMonthStr: string;
+  endMonthStr: string;
+  months: string[];
+  totalCards: number;
+  activeCards: number;
+  totalSpend: number;
+  totalTransactions: number;
+  totalAlerts: number;
+  uniqueEmployeesFlagged: number;
+  totalDeductions: number;
+  pendingDeductions: number;
+  approvedDeductions: number;
+  deductedAmount: number;
+  waivedDeductions: number;
+  complianceRate: number;
+  monthlySummary: AnnualReportMonthRow[];
+  departmentSummary: DepartmentReportRow[];
+  employeeSummary: AnnualEmployeeReportRow[];
+  generatedBy: string;
+}
+
 export type AppView =
   | 'overview'
+  | 'individuals'
   | 'cards'
   | 'rules'
   | 'transactions'

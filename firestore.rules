@@ -61,22 +61,35 @@ service cloud.firestore {
     }
 
     function isDept(val) {
-      return val in ['Engineering', 'Sales', 'Marketing', 'Operations', 'Executive', 'Finance'];
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 60
+        && val.matches('^[a-zA-Z0-9 &\\-/]+$');
     }
 
     function isRuleDept(val) {
-      return val in ['All', 'Engineering', 'Sales', 'Marketing', 'Operations', 'Executive', 'Finance'];
+      return val == 'All' || isDept(val);
     }
 
     // ---------------------------------------------------------
     // Validation Blueprints
     // ---------------------------------------------------------
+    function isValidDepartment(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && isDept(data.name)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUser(data) {
       return data.keys().hasAll(['email', 'displayName', 'companyName', 'role', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'email', 'displayName', 'companyName', 'role', 'photoURL', 'seedInitialized',
-          'currency', 'currencyDecimals', 'receiptDeadlineDays', 'maxSalaryDeductionPct',
-          'payrollCutoffDay', 'autoAuditOnImport', 'preparedBy', 'createdAt', 'updatedAt'
+          'departmentsInitialized', 'currency', 'currencyDecimals', 'receiptDeadlineDays',
+          'maxSalaryDeductionPct', 'payrollCutoffDay', 'autoAuditOnImport', 'preparedBy',
+          'fiscalYearStartMonth', 'createdAt', 'updatedAt'
         ])
         && isStr(data.email, 3, 254)
         && isStr(data.displayName, 1, 120)
@@ -84,6 +97,7 @@ service cloud.firestore {
         && data.role in ['admin', 'member']
         && isOptStr(data, 'photoURL', 500)
         && (!('seedInitialized' in data) || data.seedInitialized is bool)
+        && (!('departmentsInitialized' in data) || data.departmentsInitialized is bool)
         && (!('currency' in data) || (data.currency is string && data.currency.size() == 3 && data.currency.matches('^[A-Z]{3}$')))
         && (!('currencyDecimals' in data) || (data.currencyDecimals is number && data.currencyDecimals in [0, 2]))
         && (!('receiptDeadlineDays' in data) || (data.receiptDeadlineDays is number && data.receiptDeadlineDays >= 1 && data.receiptDeadlineDays <= 60))
@@ -91,6 +105,7 @@ service cloud.firestore {
         && (!('payrollCutoffDay' in data) || (data.payrollCutoffDay is number && data.payrollCutoffDay >= 1 && data.payrollCutoffDay <= 31))
         && (!('autoAuditOnImport' in data) || data.autoAuditOnImport is bool)
         && isOptStr(data, 'preparedBy', 120)
+        && (!('fiscalYearStartMonth' in data) || (data.fiscalYearStartMonth is number && data.fiscalYearStartMonth >= 1 && data.fiscalYearStartMonth <= 12))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -296,13 +311,32 @@ service cloud.firestore {
             && incoming().updatedAt == request.time
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'companyName', 'photoURL', 'seedInitialized',
-              'currency', 'currencyDecimals', 'receiptDeadlineDays', 'maxSalaryDeductionPct',
-              'payrollCutoffDay', 'autoAuditOnImport', 'preparedBy', 'updatedAt'
+              'departmentsInitialized', 'currency', 'currencyDecimals', 'receiptDeadlineDays',
+              'maxSalaryDeductionPct', 'payrollCutoffDay', 'autoAuditOnImport', 'preparedBy',
+              'fiscalYearStartMonth', 'updatedAt'
             ])
           )
         );
 
       allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Organization Departments (super-user create/delete only)
+    // ---------------------------------------------------------
+    match /departments/{deptId} {
+      allow get: if isSignedIn() && isValidId(deptId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(deptId)
+        && isValidDepartment(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(deptId);
     }
 
     // ---------------------------------------------------------

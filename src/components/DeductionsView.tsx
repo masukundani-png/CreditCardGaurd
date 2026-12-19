@@ -13,12 +13,12 @@ import {
   ComplianceAlert,
   CorporateCard,
   Department,
-  DEPARTMENTS,
 } from '../types';
 import { downloadCsv, formatCurrency, formatMonthLabel, roundMoney } from '../lib/complianceEngine';
 
 interface Props {
   month: string;
+  departments: string[];
   cards: CorporateCard[];
   transactions: CardTransaction[];
   alerts: ComplianceAlert[];
@@ -37,6 +37,7 @@ interface Props {
 
 export const DeductionsView: React.FC<Props> = ({
   month,
+  departments,
   cards,
   transactions,
   alerts,
@@ -235,30 +236,30 @@ export const DeductionsView: React.FC<Props> = ({
     <div className="space-y-5">
       {/* Totals Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500 font-medium">Pending Review</div>
-          <div className="mt-1.5 text-xl font-mono font-semibold text-amber-700 tabular-nums">
+        <div className="obsidian-panel rounded-xl p-4">
+          <div className="text-xs text-slate-400 font-medium">Pending Review</div>
+          <div className="mt-1.5 text-xl font-mono font-semibold text-amber-400 tabular-nums">
             {formatCurrency(totals.pending)}
           </div>
           <div className="mt-1 text-xs text-slate-500">{pendingAlerts.length} alerts</div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500 font-medium">Approved for Payroll</div>
-          <div className="mt-1.5 text-xl font-mono font-semibold text-slate-900 tabular-nums">
+        <div className="obsidian-panel rounded-xl p-4">
+          <div className="text-xs text-slate-400 font-medium">Approved for Payroll</div>
+          <div className="mt-1.5 text-xl font-mono font-semibold text-sky-300 tabular-nums">
             {formatCurrency(totals.approved)}
           </div>
           <div className="mt-1 text-xs text-slate-500">{approvedAlerts.length} ready to deduct</div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500 font-medium">Deducted from Salaries</div>
-          <div className="mt-1.5 text-xl font-mono font-semibold text-emerald-700 tabular-nums">
+        <div className="obsidian-panel rounded-xl p-4">
+          <div className="text-xs text-slate-400 font-medium">Deducted from Salaries</div>
+          <div className="mt-1.5 text-xl font-mono font-semibold text-emerald-400 tabular-nums">
             {formatCurrency(totals.deducted)}
           </div>
           <div className="mt-1 text-xs text-slate-500">Locked for {formatMonthLabel(month)}</div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500 font-medium">Waived Violations</div>
-          <div className="mt-1.5 text-xl font-mono font-semibold text-slate-500 tabular-nums">
+        <div className="obsidian-panel rounded-xl p-4">
+          <div className="text-xs text-slate-400 font-medium">Waived Violations</div>
+          <div className="mt-1.5 text-xl font-mono font-semibold text-slate-400 tabular-nums">
             {formatCurrency(totals.waived)}
           </div>
           <div className="mt-1 text-xs text-slate-500">Net deduction: {formatCurrency(totals.net)}</div>
@@ -268,23 +269,23 @@ export const DeductionsView: React.FC<Props> = ({
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-white/[0.04] border border-white/[0.07] rounded-lg">
             <button
               onClick={() => setTab('payroll')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md border cursor-pointer transition-colors ${
                 tab === 'payroll'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-sky-400/15 text-sky-300 border-sky-400/25'
+                  : 'text-slate-400 border-transparent hover:text-slate-200'
               }`}
             >
               Employee Payroll Summary ({payrollRows.length})
             </button>
             <button
               onClick={() => setTab('alerts')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md border cursor-pointer transition-colors ${
                 tab === 'alerts'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-sky-400/15 text-sky-300 border-sky-400/25'
+                  : 'text-slate-400 border-transparent hover:text-slate-200'
               }`}
             >
               All Alerts ({filteredAlerts.length})
@@ -294,10 +295,10 @@ export const DeductionsView: React.FC<Props> = ({
           <select
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value as 'All' | Department)}
-            className="px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg"
+            className="px-3 py-2 text-xs font-medium obsidian-input rounded-lg"
           >
             <option value="All">All Departments</option>
-            {DEPARTMENTS.map((d) => (
+            {departments.map((d) => (
               <option key={d} value={d}>{d}</option>
             ))}
           </select>
@@ -306,7 +307,7 @@ export const DeductionsView: React.FC<Props> = ({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | AlertStatus)}
-              className="px-3 py-2 text-xs font-medium bg-white border border-slate-200 rounded-lg"
+              className="px-3 py-2 text-xs font-medium obsidian-input rounded-lg"
             >
               <option value="all">All Statuses</option>
               <option value="pending">Pending</option>
@@ -321,7 +322,7 @@ export const DeductionsView: React.FC<Props> = ({
           <button
             onClick={onRunAudit}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
             Re-run Audit
@@ -332,7 +333,7 @@ export const DeductionsView: React.FC<Props> = ({
                 onBulkUpdateAlerts(pendingAlerts, 'approved', `Batch approved for ${month} payroll`)
               }
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg cursor-pointer disabled:opacity-50"
             >
               <CheckCheck className="w-3.5 h-3.5" />
               Approve All Pending
@@ -344,7 +345,7 @@ export const DeductionsView: React.FC<Props> = ({
                 onBulkUpdateAlerts(approvedAlerts, 'deducted', `Deducted in ${month} payroll run`)
               }
               disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs obsidian-btn-primary rounded-lg cursor-pointer disabled:opacity-50"
             >
               <Check className="w-3.5 h-3.5" />
               Mark Approved as Deducted
@@ -353,7 +354,7 @@ export const DeductionsView: React.FC<Props> = ({
           <button
             onClick={handleExportPayroll}
             disabled={payrollRows.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium obsidian-btn-ghost rounded-lg cursor-pointer disabled:opacity-50"
           >
             <Download className="w-3.5 h-3.5" />
             Export Payroll CSV
@@ -363,21 +364,21 @@ export const DeductionsView: React.FC<Props> = ({
 
       {/* Table Content */}
       {monthAlerts.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
-          <ShieldCheck className="w-9 h-9 text-emerald-600 mx-auto mb-3" />
-          <h3 className="text-base font-semibold text-slate-900">
+        <div className="obsidian-panel rounded-xl p-12 text-center">
+          <ShieldCheck className="w-9 h-9 text-emerald-400 mx-auto mb-3" />
+          <h3 className="font-display text-base font-semibold text-slate-100">
             No salary deductions for {formatMonthLabel(month)}
           </h3>
-          <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+          <p className="text-sm text-slate-400 mt-1 max-w-md mx-auto">
             Click &ldquo;Re-run Audit&rdquo; to evaluate every logged card transaction against your active department policy rules.
           </p>
         </div>
       ) : tab === 'payroll' ? (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="obsidian-panel rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-slate-50/70 text-left text-xs font-medium text-slate-500 border-b border-slate-200">
+                <tr className="bg-white/[0.025] text-left text-xs font-medium text-slate-400 border-b border-white/[0.07]">
                   <th className="py-3 px-5">Employee</th>
                   <th className="py-3 px-4">Department</th>
                   <th className="py-3 px-4 text-right">Monthly Salary</th>
@@ -389,7 +390,7 @@ export const DeductionsView: React.FC<Props> = ({
                   <th className="py-3 px-5 text-right">Net Salary</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-white/[0.05]">
                 {payrollRows.map((row) => {
                   const capInfo = getEffectiveDeduction(row.card.monthlySalary, row.totalDeduction);
                   const pct =
@@ -398,38 +399,38 @@ export const DeductionsView: React.FC<Props> = ({
                       : 0;
                   const netSalary = Math.max(0, roundMoney(row.card.monthlySalary - capInfo.effective));
                   return (
-                    <tr key={row.card.id} className="hover:bg-slate-50/60">
+                    <tr key={row.card.id} className="hover:bg-white/[0.03] transition-colors">
                       <td className="py-3 px-5">
-                        <div className="font-medium text-slate-900">{row.card.cardholderName}</div>
+                        <div className="font-medium text-slate-100">{row.card.cardholderName}</div>
                         <div className="text-xs font-mono text-slate-500">
                           {row.card.employeeId} · •••• {row.card.last4}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-slate-700">{row.card.department}</td>
-                      <td className="py-3 px-4 text-right font-mono text-slate-700 tabular-nums">
+                      <td className="py-3 px-4 text-slate-300">{row.card.department}</td>
+                      <td className="py-3 px-4 text-right font-mono text-slate-300 tabular-nums">
                         {formatCurrency(row.card.monthlySalary)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-slate-900 tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono text-slate-100 tabular-nums">
                         {row.violationCount}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-amber-700 tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono text-amber-400 tabular-nums">
                         {row.pending > 0 ? formatCurrency(row.pending) : '—'}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-slate-900 tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono text-sky-300 tabular-nums">
                         {row.approved > 0 ? formatCurrency(row.approved) : '—'}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-emerald-700 tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono text-emerald-400 tabular-nums">
                         {row.deducted > 0 ? formatCurrency(row.deducted) : '—'}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">
-                        <div className="font-semibold text-red-700">-{formatCurrency(capInfo.effective)}</div>
+                        <div className="font-semibold text-red-400">-{formatCurrency(capInfo.effective)}</div>
                         <div className="text-[11px] text-slate-500">
                           {capInfo.isCapped
                             ? `Cap ${maxSalaryDeductionPct}% · +${formatCurrency(capInfo.carryover)} next mo`
                             : `${pct.toFixed(1)}% of pay`}
                         </div>
                       </td>
-                      <td className="py-3 px-5 text-right font-mono font-semibold text-slate-900 tabular-nums">
+                      <td className="py-3 px-5 text-right font-mono font-semibold text-slate-100 tabular-nums">
                         {formatCurrency(netSalary)}
                       </td>
                     </tr>
@@ -440,51 +441,51 @@ export const DeductionsView: React.FC<Props> = ({
           </div>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+        <div className="obsidian-panel rounded-xl divide-y divide-white/[0.06] overflow-hidden">
           {filteredAlerts.map((alert) => (
             <div
               key={alert.id}
-              className="px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-50/40"
+              className="px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-white/[0.025] transition-colors"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-                  <span className="font-semibold text-slate-900">{alert.cardholderName}</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="text-xs text-slate-600">{alert.department}</span>
-                  <span className="text-slate-300">·</span>
+                  <span className="font-semibold text-slate-100">{alert.cardholderName}</span>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-xs text-slate-400">{alert.department}</span>
+                  <span className="text-slate-600">·</span>
                   <span className="text-xs font-mono text-slate-500">{alert.txDate}</span>
-                  <span className="text-slate-300">·</span>
+                  <span className="text-slate-600">·</span>
                   <span
                     className={`text-xs font-medium capitalize ${
-                      alert.severity === 'high' ? 'text-red-700' : 'text-amber-700'
+                      alert.severity === 'high' ? 'text-red-400' : 'text-amber-400'
                     }`}
                   >
                     {alert.severity}
                   </span>
                 </div>
-                <div className="mt-1 text-xs font-medium text-slate-800">
+                <div className="mt-1 text-xs font-medium text-slate-200">
                   {alert.ruleName} — {alert.merchant} ({formatCurrency(alert.txAmount)})
                 </div>
-                <p className="mt-0.5 text-xs text-slate-500">{alert.reason}</p>
+                <p className="mt-0.5 text-xs text-slate-400">{alert.reason}</p>
                 {alert.resolutionNote && (
-                  <p className="mt-1 text-xs text-slate-600 italic">Note: {alert.resolutionNote}</p>
+                  <p className="mt-1 text-xs text-slate-500 italic">Note: {alert.resolutionNote}</p>
                 )}
               </div>
 
               <div className="flex items-center gap-4 shrink-0">
                 <div className="text-right">
-                  <div className="text-sm font-mono font-semibold text-red-700 tabular-nums">
+                  <div className="text-sm font-mono font-semibold text-red-400 tabular-nums">
                     -{formatCurrency(alert.deductionAmount)}
                   </div>
                   <div
                     className={`text-xs font-medium capitalize ${
                       alert.status === 'deducted'
-                        ? 'text-emerald-700'
+                        ? 'text-emerald-400'
                         : alert.status === 'approved'
-                          ? 'text-slate-900'
+                          ? 'text-sky-300'
                           : alert.status === 'waived'
-                            ? 'text-slate-400 line-through'
-                            : 'text-amber-700'
+                            ? 'text-slate-500 line-through'
+                            : 'text-amber-400'
                     }`}
                   >
                     {alert.status}
@@ -497,7 +498,7 @@ export const DeductionsView: React.FC<Props> = ({
                       <button
                         onClick={() => openActionModal(alert, 'approved')}
                         disabled={busy}
-                        className="px-2.5 py-1.5 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                        className="px-2.5 py-1.5 text-xs font-medium obsidian-btn-ghost rounded-md cursor-pointer"
                       >
                         Approve
                       </button>
@@ -505,7 +506,7 @@ export const DeductionsView: React.FC<Props> = ({
                     <button
                       onClick={() => openActionModal(alert, 'deducted')}
                       disabled={busy}
-                      className="px-2.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
+                      className="px-2.5 py-1.5 text-xs obsidian-btn-primary rounded-md cursor-pointer"
                     >
                       Deduct
                     </button>
@@ -513,7 +514,7 @@ export const DeductionsView: React.FC<Props> = ({
                       <button
                         onClick={() => openActionModal(alert, 'waived')}
                         disabled={busy}
-                        className="px-2.5 py-1.5 text-xs font-medium text-slate-600 border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer"
+                        className="px-2.5 py-1.5 text-xs font-medium text-slate-400 border border-white/[0.08] hover:text-slate-200 hover:bg-white/[0.04] rounded-md cursor-pointer"
                       >
                         Waive
                       </button>
@@ -528,29 +529,29 @@ export const DeductionsView: React.FC<Props> = ({
 
       {/* Action Modal */}
       {activeAlert && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-xl">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900 capitalize">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="obsidian-modal rounded-2xl w-full max-w-md">
+            <div className="px-6 py-4 border-b border-white/[0.07] flex items-center justify-between">
+              <h3 className="font-display text-base font-semibold text-slate-100 capitalize">
                 {modalStatus === 'waived'
                   ? 'Waive Compliance Violation'
                   : modalStatus === 'deducted'
                     ? 'Confirm Salary Deduction'
                     : 'Approve Deduction for Payroll'}
               </h3>
-              <button onClick={() => setActiveAlert(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+              <button onClick={() => setActiveAlert(null)} className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleConfirmModal} className="p-6 space-y-4">
-              <div className="text-xs text-slate-600 space-y-1 bg-slate-50 border border-slate-100 rounded-lg p-3">
-                <div className="font-semibold text-slate-900">{activeAlert.cardholderName} ({activeAlert.employeeId})</div>
+              <div className="text-xs text-slate-300 space-y-1 bg-white/[0.03] border border-white/[0.07] rounded-lg p-3">
+                <div className="font-semibold text-slate-100">{activeAlert.cardholderName} ({activeAlert.employeeId})</div>
                 <div>{activeAlert.ruleName} · {activeAlert.merchant}</div>
-                <div className="text-slate-500">{activeAlert.reason}</div>
+                <div className="text-slate-400">{activeAlert.reason}</div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Salary Deduction Amount ($)
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Salary Deduction Amount
                 </label>
                 <input
                   type="number"
@@ -558,11 +559,11 @@ export const DeductionsView: React.FC<Props> = ({
                   step="0.01"
                   value={modalAmount}
                   onChange={(e) => setModalAmount(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono obsidian-input rounded-lg"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-slate-300 mb-1">
                   HR / Finance Note
                 </label>
                 <textarea
@@ -571,11 +572,11 @@ export const DeductionsView: React.FC<Props> = ({
                   value={modalNote}
                   onChange={(e) => setModalNote(e.target.value)}
                   placeholder="Optional justification or payroll reference..."
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg resize-none"
+                  className="w-full px-3 py-2 text-sm obsidian-input rounded-lg resize-none"
                 />
               </div>
               {modalStatus === 'deducted' && (
-                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                <p className="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2">
                   Marking as deducted locks this payroll entry for the month so it cannot be accidentally modified.
                 </p>
               )}
@@ -583,14 +584,14 @@ export const DeductionsView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setActiveAlert(null)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="px-4 py-2 text-sm font-medium obsidian-btn-ghost rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-sm obsidian-btn-primary rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   Confirm {modalStatus}
                 </button>
