@@ -65,6 +65,7 @@ import {
   deleteMonthlyReport,
   deleteRule,
   deleteTransaction,
+  ensureRulesForMonth,
   ensureUserProfile,
   finalizeMonthlyReport,
   generateMonthlyReport,
@@ -358,7 +359,11 @@ function DashboardApp() {
     const targetMonth = customMonth || month;
     setBusy(true);
     try {
-      const latest = await loadWorkspaceData(user.uid);
+      let latest = await loadWorkspaceData(user.uid);
+      const ensured = await ensureRulesForMonth(user.uid, targetMonth, latest.rules);
+      if (ensured.createdCount > 0) {
+        latest = await loadWorkspaceData(user.uid);
+      }
       const res = await runComplianceAudit(
         user.uid,
         targetMonth,
@@ -368,9 +373,12 @@ function DashboardApp() {
         latest.alerts
       );
       await refreshWorkspace(user.uid, user.email, true);
+      const carryMsg = ensured.createdCount > 0
+        ? ` (auto-loaded ${ensured.createdCount} rules from ${ensured.sourceMonth === 'default' ? 'defaults' : formatMonthLabel(ensured.sourceMonth!)})`
+        : '';
       showToast(
         'success',
-        `Audit complete: ${res.totalViolations} violations (${res.newAlerts} new) · ${formatCurrency(res.totalDeductions)} total deductions.`
+        `Audit complete: ${res.totalViolations} violations (${res.newAlerts} new) · ${formatCurrency(res.totalDeductions)} total deductions.${carryMsg}`
       );
     } catch (err) {
       console.error(err);
@@ -587,7 +595,8 @@ function DashboardApp() {
       if (isSuperUser) {
         let latest = await loadWorkspaceData(user.uid);
         const consolidated = await consolidateInvoicesForTransactions([created], latest.invoices);
-        if (consolidated.matchedCount > 0) {
+        const ensured = await ensureRulesForMonth(user.uid, created.month, latest.rules);
+        if (consolidated.matchedCount > 0 || ensured.createdCount > 0) {
           latest = await loadWorkspaceData(user.uid);
         }
         const res = await runComplianceAudit(
@@ -647,15 +656,28 @@ function DashboardApp() {
         touchedMonths.add(created.month);
         createdTxs.push(created);
       }
-      // Consolidate any pre-statement invoices before running compliance audit
+      // Consolidate pre-statement invoices & ensure active policy rules exist before auditing
       let latest = await loadWorkspaceData(user.uid);
       const consolidated = await consolidateInvoicesForTransactions(createdTxs, latest.invoices);
-      if (consolidated.matchedCount > 0) {
-        latest = await loadWorkspaceData(user.uid);
-      }
+      let carriedRulesCount = 0;
       if (settings.autoAuditOnImport) {
         for (const m of touchedMonths) {
-          await runComplianceAudit(
+          const ensured = await ensureRulesForMonth(user.uid, m, latest.rules);
+          if (ensured.createdCount > 0) {
+            carriedRulesCount += ensured.createdCount;
+            latest = await loadWorkspaceData(user.uid);
+          }
+        }
+      }
+      if (consolidated.matchedCount > 0 && carriedRulesCount === 0) {
+        latest = await loadWorkspaceData(user.uid);
+      }
+
+      let totalViolations = 0;
+      let totalDeductions = 0;
+      if (settings.autoAuditOnImport) {
+        for (const m of touchedMonths) {
+          const res = await runComplianceAudit(
             user.uid,
             m,
             latest.cards,
@@ -663,18 +685,28 @@ function DashboardApp() {
             latest.transactions,
             latest.alerts
           );
+          totalViolations += res.totalViolations;
+          totalDeductions += res.totalDeductions;
         }
       }
       await refreshWorkspace(user.uid, user.email, true);
-      const matchMsg = consolidated.matchedCount > 0
-        ? ` Auto-matched ${consolidated.matchedCount} pre-statement invoice${consolidated.matchedCount === 1 ? '' : 's'}.`
-        : '';
-      showToast(
-        'success',
-        (settings.autoAuditOnImport
-          ? `Imported ${rows.length} transactions and ran automated compliance audit.`
-          : `Imported ${rows.length} transactions. Click Run Audit to check policy rules.`) + matchMsg
-      );
+      if (touchedMonths.size === 1) {
+        const onlyMonth = Array.from(touchedMonths)[0];
+        if (onlyMonth !== month) setMonth(onlyMonth);
+      }
+      const parts: string[] = [`Imported ${rows.length} statement transactions`];
+      if (consolidated.matchedCount > 0) {
+        parts.push(`auto-matched ${consolidated.matchedCount} pre-statement invoice${consolidated.matchedCount === 1 ? '' : 's'}`);
+      }
+      if (carriedRulesCount > 0) {
+        parts.push(`carried forward ${carriedRulesCount} monthly rules`);
+      }
+      if (settings.autoAuditOnImport) {
+        parts.push(`${totalViolations} violation${totalViolations === 1 ? '' : 's'} (${formatCurrency(totalDeductions)}) queued for Payroll Deductions`);
+      } else {
+        parts.push('click Run Audit to check policy rules');
+      }
+      showToast(totalViolations > 0 ? 'info' : 'success', `${parts.join(' · ')}.`);
     } catch (err) {
       console.error(err);
       showToast('error', 'Statement import failed.');

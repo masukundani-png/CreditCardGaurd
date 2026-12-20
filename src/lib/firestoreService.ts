@@ -750,6 +750,31 @@ export async function createDefaultRulesForMonth(uid: string, month: string): Pr
   }
 }
 
+export async function ensureRulesForMonth(
+  uid: string,
+  targetMonth: string,
+  existingRules: ComplianceRule[]
+): Promise<{ createdCount: number; sourceMonth: string | null }> {
+  const alreadyHas = existingRules.some((r) => r.month === targetMonth);
+  if (alreadyHas) {
+    return { createdCount: 0, sourceMonth: null };
+  }
+
+  const monthsWithRules = Array.from(new Set(existingRules.map((r) => r.month))).sort();
+  if (monthsWithRules.length === 0) {
+    await createDefaultRulesForMonth(uid, targetMonth);
+    return { createdCount: buildDefaultRules(targetMonth).length, sourceMonth: 'default' };
+  }
+
+  const priorMonths = monthsWithRules.filter((m) => m < targetMonth);
+  const sourceMonth = priorMonths.length > 0
+    ? priorMonths[priorMonths.length - 1]
+    : monthsWithRules[monthsWithRules.length - 1];
+  const sourceRules = existingRules.filter((r) => r.month === sourceMonth);
+  const createdCount = await copyRulesFromMonth(uid, sourceRules, targetMonth);
+  return { createdCount, sourceMonth };
+}
+
 export async function logTransaction(
   uid: string,
   card: CorporateCard,

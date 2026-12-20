@@ -384,7 +384,7 @@ export const TransactionsView: React.FC<Props> = ({
         let rowMerchant = parts[1];
         let rowCat = 'Office Supplies';
         let rowAmt = '';
-        let rowReceipt = 'true';
+        let rowReceipt = 'false';
         let rowNote = '';
 
         if (parts.length === 3) {
@@ -392,7 +392,7 @@ export const TransactionsView: React.FC<Props> = ({
         } else {
           rowCat = parts[2] || 'Office Supplies';
           rowAmt = parts[3];
-          rowReceipt = parts[4] ?? 'true';
+          rowReceipt = (parts[4] ?? '').trim() || 'false';
           rowNote = parts[5] ?? '';
         }
 
@@ -407,6 +407,7 @@ export const TransactionsView: React.FC<Props> = ({
           setImportError(`Row ${i + 1}: invalid amount "${rowAmt}".`);
           return;
         }
+        const receiptNorm = rowReceipt.trim().toLowerCase();
         parsed.push({
           card: selectedImportCard!,
           date: normDate,
@@ -414,10 +415,11 @@ export const TransactionsView: React.FC<Props> = ({
           category: rowCat,
           amount: amt,
           hasReceipt:
-            rowReceipt.toLowerCase() !== 'false' &&
-            rowReceipt !== '0' &&
-            rowReceipt.toLowerCase() !== 'no' &&
-            rowReceipt.toLowerCase() !== 'missing',
+            receiptNorm === 'true' ||
+            receiptNorm === '1' ||
+            receiptNorm === 'yes' ||
+            receiptNorm === 'y' ||
+            receiptNorm === 'on file',
           notes: rowNote,
         });
       } else {
@@ -425,7 +427,7 @@ export const TransactionsView: React.FC<Props> = ({
           setImportError(`Row ${i + 1} needs: employeeIdOrLast4, date, merchant, category, amount[, hasReceipt]`);
           return;
         }
-        const [ref, rowDateRaw, rowMerchant, rowCat, rowAmt, rowReceipt = 'true', rowNote = ''] = parts;
+        const [ref, rowDateRaw, rowMerchant, rowCat, rowAmt, rawReceipt = '', rowNote = ''] = parts;
         const card = cards.find(
           (c) => c.employeeId.toLowerCase() === ref.toLowerCase() || c.last4 === ref
         );
@@ -444,6 +446,7 @@ export const TransactionsView: React.FC<Props> = ({
           setImportError(`Row ${i + 1}: invalid amount "${rowAmt}".`);
           return;
         }
+        const receiptNorm = rawReceipt.trim().toLowerCase();
         parsed.push({
           card,
           date: normDate,
@@ -451,10 +454,11 @@ export const TransactionsView: React.FC<Props> = ({
           category: rowCat || 'Office Supplies',
           amount: amt,
           hasReceipt:
-            rowReceipt.toLowerCase() !== 'false' &&
-            rowReceipt !== '0' &&
-            rowReceipt.toLowerCase() !== 'no' &&
-            rowReceipt.toLowerCase() !== 'missing',
+            receiptNorm === 'true' ||
+            receiptNorm === '1' ||
+            receiptNorm === 'yes' ||
+            receiptNorm === 'y' ||
+            receiptNorm === 'on file',
           notes: rowNote,
         });
       }
